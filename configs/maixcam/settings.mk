@@ -28,7 +28,7 @@ ENABLE_LOCAL_PINMUX=1
 # C906L boot policy, fixed at build time: **one knob** -- who releases the core.  The
 # rtos-mode argument follows from it, and the doorbell is not a choice (IRQ 101 belongs
 # to the vendor driver), so neither is a setting any more.
-GUIDANCE_FW_LOADER=fsbl
+GUIDANCE_FW_LOADER=remoteproc
 USE_VENDOR_APT=0
 MAIXCAM_SENSOR_CONFIG=
 MAIXCAM_SENSOR_FIXED=0

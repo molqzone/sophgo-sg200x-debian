@@ -1,4 +1,4 @@
 # Built from molqzone/cop at this commit; generic C++ CLI, no Python fallback.
 repo=https://github.com/molqzone/cop
-commit=348624e557076e8a22921c8010c6e79faac47e5f
-sha256=71aa92428b1a72164a4f0666b9fa2f0642e0afe6bba765b45ca0daba5c5e453c
+commit=c2f7119d74ac9b790bef843f95eddae292095966
+sha256=035baf22e9ff861aef3769c386bc2fcdf6e3a0d77d2007b822efd1ee52606898
