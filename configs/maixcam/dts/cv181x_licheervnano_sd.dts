@@ -241,10 +241,20 @@
 
         leds {
         	compatible = "gpio-leds";
+	        /*
+	         * GPIOA14 is driven by the C906L firmware as its heartbeat.
+	         * Two writers (Linux gpio-leds and the little core) turn the
+	         * "heartbeat" into a phase-locked or stuck level, so the LED
+	         * can no longer prove that either core is alive.  The pin
+	         * belongs to the firmware; keep Linux off it.
+	         * GPIOA14 由 C906L 固件当心跳灯驱动；Linux gpio-leds 和固件
+	         * 同时写会把“心跳”变成卡死电平，不能证明任何一方活着。
+	         */
 	        led0 {
-		        gpios = <&porta 14 GPIO_ACTIVE_LOW>;
-		        linux,default-trigger = "heartbeat";
-		        function = LED_FUNCTION_HEARTBEAT;
+	        	gpios = <&porta 14 GPIO_ACTIVE_LOW>;
+	        	linux,default-trigger = "heartbeat";
+	        	function = LED_FUNCTION_HEARTBEAT;
+	        	status = "disabled";
 	        };
         };
 #ifndef __UBOOT__        
