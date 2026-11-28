@@ -5,7 +5,7 @@
 #   1. 控制台出现 `IMU gyro rate: 995–1005 Hz`（BMI088 的 ODR 是 1 kHz，量测窗口会让读数
 #      在 997–999 之间跳，卡在 998 会把抖动当成回归）
 #   2. 控制台出现制导行 `guide v ... srv ...`
-#   3. 门铃一问一答：`cop send --type 4` → `reply=<seq>`，rc=0
+#   3. 门铃一问一答：`cop send --type 5` → `reply=<seq>`，rc=0
 #   4. 连续 3 次重启，每次都满足 1–3
 #
 # 用法：components/c906-fw/tools/acceptance.sh [board-ip]
@@ -13,7 +13,6 @@
 set -u
 BOARD=${1:-10.42.0.1}
 SSH="sshpass -p rv ssh -o StrictHostKeyChecking=no -o ConnectTimeout=8 debian@${BOARD}"
-PAYLOAD=0000803f000000000000003f0000003f
 
 fail=0
 say() { printf '%s\n' "$*"; }
@@ -59,7 +58,7 @@ run_checks() {
   fi
 
   # 3) 门铃
-  if $SSH "echo rv | sudo -S sh -c 'echo dummy; cop send --type 4 --payload ${PAYLOAD}'" 2>/dev/null | grep -qE 'reply=0x[0-9a-f]+'; then
+  if $SSH "echo rv | sudo -S sh -c 'echo dummy; cop send --type 5'" 2>/dev/null | grep -qE 'reply=0x[0-9a-f]+'; then
     say "  [${tag}] 3. 门铃 reply=seq             PASS"; ok=$((ok+1))
   else
     say "  [${tag}] 3. 门铃 reply=seq             FAIL"; fail=$((fail+1))

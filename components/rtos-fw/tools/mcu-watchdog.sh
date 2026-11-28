@@ -1,7 +1,7 @@
 #!/bin/sh
-# 从核看门狗：用**产品自己的门铃**（`cop send --type 4`）做 ping。
+# 从核看门狗：用**产品自己的门铃**（`cop send --type 5`）做 ping。
 # 连续 N 次没有回执 → 认为从核停死 → 通过 remoteproc 重启它。
-# Little-core watchdog: ping with the product's own doorbell (`cop send --type 4`).
+# Little-core watchdog: ping with the product's own doorbell (`cop send --type 5`).
 # N consecutive misses -> the core is considered dead -> restart it through remoteproc.
 #
 # 为什么用门铃而不是心跳字：门铃走的是**完整的数据通路**（PLIC → M-mode 转发 → S-mode 驱动 →
@@ -19,12 +19,11 @@ CONF=${MCU_WATCHDOG_FAILS:-3}
 PERIOD=${MCU_WATCHDOG_PERIOD:-2}
 COOLDOWN=${MCU_WATCHDOG_COOLDOWN:-15}
 RECOVER=${MCU_WATCHDOG_RECOVER:-0}
-PAYLOAD=0000803f000000000000003f0000003f
 
 seen_ok=0
 fails=0
 while true; do
-  if cop send --type 4 --payload "$PAYLOAD" 2>/dev/null | grep -q 'reply='; then
+  if cop send --type 5 2>/dev/null | grep -q 'reply='; then
     seen_ok=1
     fails=0
   else
