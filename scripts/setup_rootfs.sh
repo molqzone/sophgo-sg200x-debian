@@ -61,8 +61,6 @@ Before=ssh.service
 
 [Service]
 Type=oneshot
-ExecStartPre=-/usr/sbin/parted -s -f /dev/mmcblk0 resizepart 2 100%
-ExecStartPre=-/usr/sbin/resize2fs /dev/mmcblk0p2
 ExecStartPre=-/bin/dd if=/dev/hwrng of=/dev/urandom count=1 bs=4096
 ExecStartPre=-/bin/sh -c "/bin/rm -f -v /etc/ssh/ssh_host_*_key*"
 ExecStart=/usr/bin/ssh-keygen -A -v
@@ -213,12 +211,14 @@ fi
 # The journal defaults to /run, so a hang leaves nothing behind.  Persist it, bounded.
 # 硬件看门狗兜底：固件走 DMA 时如果发起了不会完成的事务，大核会停在总线上——这种"挂死"
 # 没有任何软件能在本核上观察到（CPU 自己就是被卡住的那个）。让 systemd 打开 /dev/watchdog
-# 并定时喂狗，一旦卡住 15 秒，SoC 会自己复位重启，板子不再需要人去拔电。
+# 并定时喂狗，一旦卡住 60 秒，SoC 会自己复位重启。
+# 60 s 是台架调试值：15 s 会在首次 rootfs 扩容/固件启动阶段反复复位，先把复位周期拉长，
+# 让串口/journal 能看清停在哪里；确认根因后再收紧。
 # 注意：这是**兜底**，不是修复；真正的修复是固件不去发非法 DMA（地址边界断言）。
 install -d -m 0755 /etc/systemd/system.conf.d 2>/dev/null || true
 cat > /etc/systemd/system.conf.d/10-watchdog.conf <<'WATCHDOG'
 [Manager]
-RuntimeWatchdogSec=15s
+RuntimeWatchdogSec=60s
 RebootWatchdogSec=2min
 WATCHDOG
 
