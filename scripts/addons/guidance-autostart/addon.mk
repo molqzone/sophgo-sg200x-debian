@@ -6,11 +6,20 @@ $(BUILDDIR)/guidance-autostart-stamp: addons/guidance-autostart/guidance-vision.
                                       addons/guidance-autostart/files/guidance_vision_app \
                                       addons/guidance-autostart/files/sensor_cfg.ini \
                                       addons/guidance-autostart/files/libsns_sc035hgs.so \
-                                      addons/guidance-autostart/files/libsns_full.so
+                                      addons/guidance-autostart/files/libsns_full.so \
+                                      addons/guidance-autostart/finalize-image-none.conf
 	@echo "$(COLOUR_GREEN)Installing guidance-autostart for $(BOARD)$(END_COLOUR)"
 	@mkdir -pv /rootfs/etc/systemd/system/ /rootfs/usr/local/bin/ /rootfs/lib/firmware/
 	@install -D -m0644 addons/guidance-autostart/guidance-vision.service \
 	        /rootfs/etc/systemd/system/guidance-vision.service
+	# `maixcam-runtime` 先写 10-maixcam.conf（含在线 resize2fs）；这个 20- 覆盖必须最后
+	# 安装，用 `ExecStartPre=` 清空它，否则已挂载 rootfs 上的在线 ext4 扩容会 oops 并
+	# 把 superblock 空闲计数清 0。
+	# `maixcam-runtime` installs 10-maixcam.conf (with online resize2fs) first; this 20-
+	# override must land last and clear it with `ExecStartPre=`, otherwise online ext4
+	# growth on the mounted rootfs oopses and zeroes the superblock free counters.
+	@install -D -m0644 addons/guidance-autostart/finalize-image-none.conf \
+	        /rootfs/etc/systemd/system/finalize-image.service.d/20-finalize-image-none.conf
 	@install -m0755 addons/guidance-autostart/loadmedia.sh /rootfs/usr/local/bin/loadmedia.sh
 	@install -m0755 addons/guidance-autostart/files/guidance_vision_app /rootfs/usr/local/bin/guidance_vision_app
 	@install -D -m0644 addons/guidance-autostart/files/sensor_cfg.ini /rootfs/mnt/data/sensor_cfg.ini
