@@ -33,6 +33,8 @@ already Annex-B, so this is a byte-exact copy with no encode cost. The file
 opens directly in `mpv`, `vlc` or `ffmpeg -i`, and `ffmpeg -i in.h264 -c copy
 out.mp4` turns it into a container if one is wanted.
 
+The detection rectangle comes from the RTSP metadata track and is drawn by this viewer, not burned into the H.264 stream. It is in source-frame pixels; USB defaults to 640x480 and Razver to 640x312. Pass `--source-width` / `--source-height` when the sensor mode changes.
+
 A red `REC <MiB>` marker is drawn in the corner; `r` stops or starts a new file,
 `q` or Escape quits and closes it. Pass `--no-record` to watch without writing,
 or `--record-dir <path>` to choose the location. If the marker reads

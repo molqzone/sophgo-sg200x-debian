@@ -189,13 +189,17 @@ class StreamWorker(QtCore.QThread):
     failed = QtCore.pyqtSignal(str)
     opened = QtCore.pyqtSignal(int, int)
 
-    def __init__(self, source: str, options: dict, timeout: tuple, recorder: Recorder) -> None:
+    def __init__(self, source: str, options: dict, timeout: tuple,
+                 recorder: Recorder, source_width: int = 640,
+                 source_height: int = 480) -> None:
         super().__init__()
         self._source = source
         self._options = options
         self._decode_errors = 0
         self._timeout = timeout
         self._recorder = recorder
+        self._source_width = source_width
+        self._source_height = source_height
         self._lock = threading.Lock()
         self._image: QtGui.QImage | None = None
         self._fps = 0.0
@@ -222,15 +226,30 @@ class StreamWorker(QtCore.QThread):
             return
         if not isinstance(payload, dict):
             return
+        # 当前生产端 schema 是 {"f":1,"box":{...},"imu":...,"servo":...,"cmd":...}；
+        # 旧版是扁平的 {"f":1,"x":...}。两种都接受，否则 box 永远是 0，画不出框。
+        # The current producer nests the rectangle under "box"; the old schema was flat.
+        # Accept both.  The producer does not carry the source size, so fall back to the
+        # configured source size (the encoded image is often a decimated copy).
+        raw_box = payload.get("box")
+        box = raw_box if isinstance(raw_box, dict) else payload
+
+        def as_int(key: str) -> int:
+            try:
+                value = box.get(key, payload.get(key, 0))
+                return int(value)
+            except (TypeError, ValueError):
+                return 0
+
         with self._lock:
             self._box = {
                 "found": bool(payload.get("f", 0)),
-                "x": int(payload.get("x", 0)),
-                "y": int(payload.get("y", 0)),
-                "w": int(payload.get("w", 0)),
-                "h": int(payload.get("h", 0)),
-                "sw": int(payload.get("sw", 0)) or None,
-                "sh": int(payload.get("sh", 0)) or None,
+                "x": as_int("x"),
+                "y": as_int("y"),
+                "w": as_int("w"),
+                "h": as_int("h"),
+                "sw": as_int("sw") or self._source_width,
+                "sh": as_int("sh") or self._source_height,
             }
 
     def fps(self) -> float:
@@ -416,6 +435,10 @@ def main() -> int:
     parser.add_argument("--width", type=int, default=1280)
     parser.add_argument("--height", type=int, default=720)
     parser.add_argument("--hide-fps", action="store_true")
+    parser.add_argument("--source-width", type=int, default=None,
+                        help="source frame width for scaling the metadata box")
+    parser.add_argument("--source-height", type=int, default=None,
+                        help="source frame height for scaling the metadata box")
     parser.add_argument(
         "--record-dir",
         type=Path,
@@ -458,7 +481,10 @@ def main() -> int:
     recorder = Recorder(args.record_dir, prefix, args.record_format, args.fps)
     if not args.no_record:
         recorder.start()
-    worker = StreamWorker(source, options, stream_timeout, recorder)
+    source_width = args.source_width or 640
+    source_height = args.source_height or (480 if args.transport == "usb" else 312)
+    worker = StreamWorker(source, options, stream_timeout, recorder,
+                          source_width, source_height)
     viewer = Viewer(worker, recorder, window_title, not args.hide_fps)
     viewer.resize(args.width, args.height)
     viewer.show()
