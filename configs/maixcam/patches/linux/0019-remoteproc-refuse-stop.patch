@@ -1,0 +1,50 @@
+--- a/drivers/remoteproc/cvitek_remoteproc.c
++++ b/drivers/remoteproc/cvitek_remoteproc.c
+@@ -661,39 +661,16 @@
+ 
+ static int cvitek_rproc_stop(struct rproc *rproc)
+ {
+-	struct cvitek_rproc *ddata = rproc->priv;
+-	int sw_err = 0;
+-
+-	dev_dbg(&rproc->dev, "Stopping\n");
+-
+ 	/*
+-	 * Detach the mailbox channels before the core is reset.
+-	 *
+-	 * While a channel is registered this side can still take the shared
+-	 * CVITEK mailbox spinlock to post or read a message.  A remote core gated
+-	 * in the middle of that critical section leaves the lock held, and the
+-	 * next host access spins forever -- the symptom is a board that stops
+-	 * answering with no panic.  Freeing the channels first removes every
+-	 * host path that can wait on the remote core, so the reset below is safe
+-	 * whatever the firmware was doing.
++	 * The C906L owns the IMU bus and feeds the doorbell.  Tearing it down from
++	 * Linux leaves the board wedged: the firmware control thread never answers
++	 * again and the mailbox path spins without a panic.  A power cycle is the
++	 * only supported way to replace the core, so refuse instead of resetting it
++	 * behind a running firmware.
+ 	 */
+-	if (ddata->mbox_chan[MBOX_RX]) {
+-		mbox_free_channel(ddata->mbox_chan[MBOX_RX]);
+-		ddata->mbox_chan[MBOX_RX] = NULL;
+-	}
+-	if (ddata->mbox_chan[MBOX_TX]) {
+-		mbox_free_channel(ddata->mbox_chan[MBOX_TX]);
+-		ddata->mbox_chan[MBOX_TX] = NULL;
+-	}
+-
+-
+-	sw_err = cvitek_rproc_set_reset(rproc, true);
+-	if (sw_err)
+-		dev_err(&rproc->dev, "Failed to reset C906L\n");
+-
+-	clk_disable(ddata->clk);
+-
+-	return sw_err;
++	dev_err(&rproc->dev,
++		"C906L cannot be stopped without a power cycle; refusing stop\n");
++	return -EPERM;
+ }
+ 
+ static const struct rproc_ops cvitek_rproc_ops = {
