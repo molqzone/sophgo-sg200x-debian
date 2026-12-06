@@ -74,6 +74,10 @@ $(BUILDDIR)/rtos-fw-stamp: $(BUILDDIR)/rtos-fw-build-stamp
 	@install -D -m 0644 \
 		"$(RTOS_FW_COMPONENT)/linux/udev/60-rtos-uio.rules" \
 		"$(ROOTFS)/etc/udev/rules.d/60-rtos-uio.rules"
+	@install -D -m 0755 "$(RTOS_FW_COMPONENT)/tools/spi0-pinmux" \
+		"$(ROOTFS)/usr/bin/spi0-pinmux"
+	@install -D -m 0644 "$(RTOS_FW_COMPONENT)/linux/systemd/spi0-pinmux.service" \
+		"$(ROOTFS)/etc/systemd/system/spi0-pinmux.service"
 	@mkdir -p "$(ROOTFS)/tmp/install"
-	@echo " rtos-release.service rtos-boot-guard.service rtos-health.service rtos-clean-shutdown.service rtos-quarantine-clear.service remote-config.service" >> "$(ROOTFS)/tmp/install/systemd-enable"
+	@echo " spi0-pinmux.service rtos-release.service rtos-boot-guard.service rtos-health.service rtos-clean-shutdown.service rtos-quarantine-clear.service remote-config.service" >> "$(ROOTFS)/tmp/install/systemd-enable"
 	@touch $@

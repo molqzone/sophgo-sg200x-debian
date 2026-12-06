@@ -1,0 +1,41 @@
+#!/bin/sh
+# 把 MIPI 组剩下的四个 pad 切到 SPI0（功能 6），给 Razver 视频链路用。
+#
+# 为什么在这里，而不是 u-boot：镜像里 u-boot 的 `cvi_board_init()` 已经写了同样的四条
+# （见 configs/maixcam/u-boot/cvi_board_init.c），但上板实测冷启动后这四个寄存器读回来
+# 仍是 3（GPIO），说明那一刻的写没有留下来。链路需要它们在上电后是 6，所以在 Linux 侧
+# 再写一次：这一层跑得到、也读得回来，且和 vision app 的启动顺序绑死。
+# Why here and not in u-boot: the image's u-boot already writes these four pads in
+# `cvi_board_init()` (configs/maixcam/u-boot/cvi_board_init.c), but a cold boot measured
+# on the board still leaves them at 3 (GPIO), so that write does not survive.  The link
+# needs them at 6 on every boot, and this layer can prove it: it runs, it reads back, and
+# it is ordered ahead of the vision app.
+#
+# 偏移/功能来自 SoC 头文件（sg2002.h）：PAD_MIPI_TXM2=0x1A4、TXP2=0x1A8、TXM1=0x1AC、
+# TXP1=0x1B0，功能 6 = SPI0_SCK/CS_X/SDO/SDI。同组的 TXM0/TXP0 归舵机 PWM14/PWM15。
+# Offsets and functions come from the SoC header (sg2002.h): TXM2=0x1A4, TXP2=0x1A8,
+# TXM1=0x1AC, TXP1=0x1B0, and function 6 selects SPI0_SCK/CS_X/SDO/SDI.  TXM0/TXP0 in
+# the same group carry the servo PWM14/PWM15, so they are left alone.
+set -eu
+
+PINMUX_FUNCTION=0x6
+MASK=0x7
+
+write_pad() {
+	reg="$1"
+	name="$2"
+	current="$(busybox devmem "$reg" 32)"
+	value="$(printf '0x%08x' $(( (current & ~MASK) | PINMUX_FUNCTION )))"
+	busybox devmem "$reg" 32 "$value"
+	readback="$(busybox devmem "$reg" 32)"
+	if [ "$readback" != "$value" ]; then
+		echo "spi0-pinmux: $name $reg reads $readback, wanted $value" >&2
+		return 1
+	fi
+	echo "spi0-pinmux: $name $reg = $value"
+}
+
+write_pad 0x030011A4 PAD_MIPI_TXM2/SPI0_SCK
+write_pad 0x030011A8 PAD_MIPI_TXP2/SPI0_CS_X
+write_pad 0x030011AC PAD_MIPI_TXM1/SPI0_SDO
+write_pad 0x030011B0 PAD_MIPI_TXP1/SPI0_SDI

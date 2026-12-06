@@ -1,0 +1,16 @@
+[Unit]
+Description=Mux the MIPI pad group to SPI0 for the Razver H.264 link
+# 固件只在启动时写自己的 pad（PWM14/15、SD1、UART0），先让它跑完再切 SPI0 那四个。
+# The firmware writes its own pads at startup (PWM14/15, SD1, UART0); let it finish first
+# and then switch the four SPI0 pads.
+After=rtos-release.service
+Before=remote-config.service guidance-vision.service
+ConditionPathExists=!/var/lib/rtos-boot-guard/quarantine
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/spi0-pinmux
+
+[Install]
+WantedBy=multi-user.target
