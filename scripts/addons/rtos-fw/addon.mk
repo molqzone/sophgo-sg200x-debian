@@ -16,6 +16,10 @@ $(BUILDDIR)/rtos-fw-build-stamp:
 	@test -s $(GUIDANCE_FW_FIRMWARE_ELF)
 	@test -s $(GUIDANCE_FW_FIRMWARE_BIN)
 	@test -x $(RTOS_FW_COMPONENT)/tools/cop
+	@test -x $(RTOS_FW_COMPONENT)/tools/rtos-boot-guard
+	@test -x $(RTOS_FW_COMPONENT)/tools/rtos-health
+	@test -x $(RTOS_FW_COMPONENT)/tools/remote-db
+	@test -x $(RTOS_FW_COMPONENT)/tools/copconf
 	@cd $(GUIDANCE_FW_FIRMWARE_DIR) && sha256sum -c sha256sums.txt
 	@touch $@
 
@@ -27,7 +31,14 @@ $(BUILDDIR)/rtos-fw-stamp: $(BUILDDIR)/rtos-fw-build-stamp
 		"$(ROOTFS)/lib/firmware/c906-mcu.elf"
 	@install -m 0755 "$(RTOS_FW_COMPONENT)/tools/rtos-mode" \
 		"$(RTOS_FW_COMPONENT)/tools/cop" \
+		"$(RTOS_FW_COMPONENT)/tools/rtos-boot-guard" \
+		"$(RTOS_FW_COMPONENT)/tools/rtos-health" \
+		"$(RTOS_FW_COMPONENT)/tools/remote-db" \
+		"$(RTOS_FW_COMPONENT)/tools/copconf" \
 		"$(ROOTFS)/usr/bin/"
+	@install -m 0755 "$(RTOS_FW_COMPONENT)/tools/rtos-boot-guard" \
+		"$(RTOS_FW_COMPONENT)/tools/rtos-health" \
+		"$(ROOTFS)/usr/local/sbin/"
 	# 唯一的放核单元：after multi-user，参数由 GUIDANCE_FW_LOADER 映射；
 	# 厂商 load-systemko 由 50- 空操作，避免第二次放核。
 	# The single release unit: after multi-user, with the rtos-mode argument mapped
@@ -37,6 +48,13 @@ $(BUILDDIR)/rtos-fw-stamp: $(BUILDDIR)/rtos-fw-build-stamp
 		"$(ROOTFS)/etc/systemd/system/rtos-release.service"
 	@grep -q "^ExecStart=.*rtos-mode $(GUIDANCE_FW_RPROC_COMMAND)$$" \
 		"$(ROOTFS)/etc/systemd/system/rtos-release.service"
+	@install -D -m 0644 \
+		"$(RTOS_FW_COMPONENT)/linux/systemd/rtos-boot-guard.service" \
+		"$(RTOS_FW_COMPONENT)/linux/systemd/rtos-health.service" \
+		"$(RTOS_FW_COMPONENT)/linux/systemd/rtos-clean-shutdown.service" \
+		"$(RTOS_FW_COMPONENT)/linux/systemd/rtos-quarantine-clear.service" \
+		"$(RTOS_FW_COMPONENT)/linux/systemd/remote-config.service" \
+		"$(ROOTFS)/etc/systemd/system/"
 	@awk -v c='$(GUIDANCE_FW_RPROC_COMMAND)' '$$0 == "\t" c ")" { found = 1 } \
 		END { exit !found }' "$(RTOS_FW_COMPONENT)/tools/rtos-mode" || \
 		{ echo "rtos-mode has no '$(GUIDANCE_FW_RPROC_COMMAND)' subcommand" >&2; exit 1; }
@@ -52,5 +70,5 @@ $(BUILDDIR)/rtos-fw-stamp: $(BUILDDIR)/rtos-fw-build-stamp
 		"$(RTOS_FW_COMPONENT)/linux/udev/60-rtos-uio.rules" \
 		"$(ROOTFS)/etc/udev/rules.d/60-rtos-uio.rules"
 	@mkdir -p "$(ROOTFS)/tmp/install"
-	@echo " rtos-release.service" >> "$(ROOTFS)/tmp/install/systemd-enable"
+	@echo " rtos-release.service rtos-boot-guard.service rtos-health.service rtos-clean-shutdown.service rtos-quarantine-clear.service remote-config.service" >> "$(ROOTFS)/tmp/install/systemd-enable"
 	@touch $@

@@ -1,0 +1,281 @@
+#!/usr/bin/env python3
+"""Raw remote-database helper for the SG2002 C906L.
+
+The persistent file is two 4 KiB blocks.  Each block is a compact header plus
+length-prefixed key/value records and a CRC; this is deliberately not JSON.
+"""
+
+from __future__ import annotations
+
+import argparse
+import mmap
+import os
+import struct
+import sys
+from pathlib import Path
+
+MAGIC = 0x31424447
+VERSION = 1
+BLOCK = 4096
+HEADER = 32
+MAX_KEY = 48
+MAX_DATA = 64
+MAX_RECORDS = 32
+CONFIG_PAGE = 0x8FFDD000
+
+
+def crc32(data: bytes) -> int:
+    crc = 0xFFFFFFFF
+    for byte in data:
+        crc ^= byte
+        for _ in range(8):
+            crc = (crc >> 1) ^ 0xEDB88320 if crc & 1 else crc >> 1
+    return crc & 0xFFFFFFFF
+
+
+def encode_block(records: list[tuple[str, bytes]], sequence: int) -> bytes:
+    if len(records) > MAX_RECORDS:
+        raise ValueError("too many records")
+    payload = bytearray()
+    for key, data in records:
+        key_bytes = key.encode("utf-8")
+        if not key_bytes or len(key_bytes) > MAX_KEY or len(data) > MAX_DATA:
+            raise ValueError(f"record {key!r} is too large")
+        record_crc = crc32(key_bytes + data)
+        payload += struct.pack("<HHI", len(key_bytes), len(data), record_crc)
+        payload += key_bytes + data
+    if len(payload) > BLOCK - HEADER:
+        raise ValueError("block is full")
+    header = struct.pack(
+        "<IHHIHHII", MAGIC, VERSION, HEADER, sequence, len(records), 0, len(payload),
+        crc32(payload)
+    ) + bytes(8)
+    block = header + payload
+    return block + bytes(BLOCK - len(block))
+
+
+def decode_block(block: bytes):
+    if len(block) != BLOCK:
+        return None
+    magic, version, header_bytes, sequence, count, _, payload_bytes, checksum = struct.unpack_from(
+        "<IHHIHHII", block, 0
+    )
+    if magic != MAGIC or version != VERSION or header_bytes != HEADER:
+        return None
+    if count > MAX_RECORDS or payload_bytes > BLOCK - HEADER:
+        return None
+    if crc32(block[HEADER : HEADER + payload_bytes]) != checksum:
+        return None
+    records = []
+    offset = HEADER
+    end = HEADER + payload_bytes
+    for _ in range(count):
+        if offset + 8 > end:
+            return None
+        key_bytes, data_bytes, record_crc = struct.unpack_from("<HHI", block, offset)
+        offset += 8
+        if key_bytes == 0 or key_bytes > MAX_KEY or data_bytes > MAX_DATA:
+            return None
+        if offset + key_bytes + data_bytes > end:
+            return None
+        key = block[offset : offset + key_bytes].decode("utf-8", "replace")
+        data = block[offset + key_bytes : offset + key_bytes + data_bytes]
+        if crc32(block[offset : offset + key_bytes + data_bytes]) != record_crc:
+            return None
+        records.append((key, data))
+        offset += key_bytes + data_bytes
+    return sequence, records
+
+
+def load_newest(path: Path):
+    try:
+        raw = path.read_bytes()
+    except OSError:
+        return None
+    candidates = []
+    for offset in (0, BLOCK):
+        decoded = decode_block(raw[offset : offset + BLOCK])
+        if decoded is not None:
+            candidates.append(decoded)
+    return max(candidates, key=lambda item: item[0]) if candidates else None
+
+
+def cmd_encode(args):
+    records = []
+    for item in args.record:
+        key, sep, value = item.partition("=")
+        if not key or not sep:
+            raise SystemExit(f"bad record {item!r}; expected key=hex")
+        records.append((key, bytes.fromhex(value)))
+    block = encode_block(records, args.sequence)
+    Path(args.output).write_bytes(block + block)
+    print(f"wrote {len(records)} record(s), sequence {args.sequence}")
+    return 0
+
+
+def cmd_show(args):
+    decoded = load_newest(Path(args.file))
+    if decoded is None:
+        print("no valid block", file=sys.stderr)
+        return 1
+    sequence, records = decoded
+    print(f"sequence={sequence}")
+    for key, data in records:
+        print(f"{key}={data.hex()}")
+    return 0
+
+
+def _uio_map(name: str):
+    for uio in sorted(Path("/sys/class/uio").glob("uio*")):
+        try:
+            if (uio / "name").read_text().strip() != "rtos-pages":
+                continue
+        except OSError:
+            continue
+        for map_dir in sorted((uio / "maps").glob("map*")):
+            try:
+                if (map_dir / "name").read_text().strip() == name:
+                    return Path("/dev") / uio.name, int(map_dir.name[3:])
+            except OSError:
+                continue
+    return None
+
+
+def _read_config_page() -> bytes:
+    mapped = _uio_map("config")
+    if mapped is not None:
+        device, index = mapped
+        fd = os.open(device, os.O_RDONLY | os.O_SYNC)
+        try:
+            page = mmap.mmap(fd, BLOCK, offset=index * BLOCK, access=mmap.ACCESS_READ)
+            try:
+                return bytes(page[:])
+            finally:
+                page.close()
+        finally:
+            os.close(fd)
+    fd = os.open("/dev/mem", os.O_RDONLY | os.O_SYNC)
+    try:
+        os.lseek(fd, CONFIG_PAGE, os.SEEK_SET)
+        return os.read(fd, BLOCK)
+    finally:
+        os.close(fd)
+
+
+def _write_config_page(block: bytes) -> None:
+    mapped = _uio_map("config")
+    if mapped is not None:
+        device, index = mapped
+        fd = os.open(device, os.O_RDWR | os.O_SYNC)
+        try:
+            page = mmap.mmap(fd, BLOCK, offset=index * BLOCK)
+            try:
+                page[:] = block
+            finally:
+                page.close()
+        finally:
+            os.close(fd)
+        return
+
+    # Older device trees expose only /dev/mem; keep the fallback for them.
+    fd = os.open("/dev/mem", os.O_RDWR | os.O_SYNC)
+    try:
+        os.lseek(fd, CONFIG_PAGE, os.SEEK_SET)
+        os.write(fd, block)
+    finally:
+        os.close(fd)
+
+
+def cmd_boot(args):
+    decoded = load_newest(Path(args.file))
+    if decoded is None:
+        block = bytes(BLOCK)
+        print("no valid block; clearing config page", file=sys.stderr)
+    else:
+        sequence, records = decoded
+        block = encode_block(records, sequence)
+        print(f"loading sequence {sequence} ({len(records)} records) into config page")
+    _write_config_page(block)
+    return 0
+
+
+def cmd_dump_page(args):
+    decoded = decode_block(_read_config_page())
+    if decoded is None:
+        print("config page has no valid block", file=sys.stderr)
+        return 1
+    _, records = decoded
+    for key, data in records:
+        print(f"{key}={data.hex()}")
+    return 0
+
+
+def _parse_records(items):
+    records = []
+    for item in items:
+        key, sep, value = item.partition("=")
+        if not key or not sep:
+            raise SystemExit(f"bad record {item!r}; expected key=hex")
+        records.append((key, bytes.fromhex(value)))
+    return records
+
+
+def cmd_commit(args):
+    path = Path(args.file)
+    records = _parse_records(args.record)
+    raw = path.read_bytes() if path.exists() else b""
+    slots = {}
+    for slot in (0, 1):
+        decoded = decode_block(raw[slot * BLOCK : (slot + 1) * BLOCK])
+        if decoded is not None:
+            slots[slot] = decoded[0]
+    if len(slots) == 2:
+        target = min(slots, key=lambda slot: slots[slot])
+    elif len(slots) == 1:
+        target = 1 - next(iter(slots))
+    else:
+        target = 0
+    sequence = max(slots.values(), default=0) + 1
+    block = encode_block(records, sequence)
+    with path.open("r+b" if path.exists() else "w+b") as stream:
+        stream.seek(target * BLOCK)
+        stream.write(block)
+        stream.flush()
+        os.fsync(stream.fileno())
+    print(f"committed sequence {sequence} to slot {target}")
+    return 0
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    sub = parser.add_subparsers(dest="verb", required=True)
+
+    encode = sub.add_parser("encode", help="write a pair of A/B raw blocks")
+    encode.add_argument("--output", required=True)
+    encode.add_argument("--sequence", type=int, default=1)
+    encode.add_argument("--record", action="append", default=[])
+    encode.set_defaults(func=cmd_encode)
+
+    show = sub.add_parser("show", help="print the newest valid block")
+    show.add_argument("--file", required=True)
+    show.set_defaults(func=cmd_show)
+
+    boot = sub.add_parser("boot", help="copy the newest block into the config page")
+    boot.add_argument("--file", required=True)
+    boot.add_argument("--page", type=lambda value: int(value, 0), default=CONFIG_PAGE)
+    boot.set_defaults(func=cmd_boot)
+
+    dump = sub.add_parser("dump-page", help="print the config page as records")
+    dump.set_defaults(func=cmd_dump_page)
+
+    commit = sub.add_parser("commit", help="atomically commit a new A/B block")
+    commit.add_argument("--file", required=True)
+    commit.add_argument("--record", action="append", default=[])
+    commit.set_defaults(func=cmd_commit)
+
+    args = parser.parse_args()
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

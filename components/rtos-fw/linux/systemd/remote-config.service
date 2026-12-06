@@ -1,0 +1,14 @@
+[Unit]
+Description=Apply the persisted C906L remote database
+After=multi-user.target rtos-release.service
+Before=guidance-vision.service
+Wants=rtos-release.service
+ConditionPathExists=!/var/lib/rtos-boot-guard/quarantine
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/copconf load
+RemainAfterExit=yes
+
+[Install]
+WantedBy=graphical.target

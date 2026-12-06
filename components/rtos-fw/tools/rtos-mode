@@ -54,6 +54,18 @@ wait_firmware_console() {
 	}
 }
 
+prepare_remote_db() {
+	# The C906L reads this page before constructing modules, so the setting must
+	# be written before the core is released.  A missing/invalid file clears the
+	# page and the firmware falls back to the checked-in YAML defaults.
+	if command -v remote-db >/dev/null 2>&1; then
+		{
+			echo "--- $(date -u +%FT%TZ) ---"
+			remote-db boot --file /mnt/data/remote-db.bin --page 0x8FFDD000
+		} >>/var/log/remote-db-boot.log 2>&1 || true
+	fi
+}
+
 wipe_shared_page() {
 	# The C906L may reuse a page whose magic is still valid even if a previous
 	# Linux writer corrupted its geometry.  A reboot does not clear DRAM; wipe the
@@ -75,6 +87,7 @@ start_remoteproc() {
 		exit 1
 	}
 	wipe_shared_page
+	prepare_remote_db
 	insmod "$KO_DIR/cvitek-mailbox.ko"
 	insmod "$KO_DIR/cvitek_remoteproc.ko"
 	modprobe virtio_rpmsg_bus 2>/dev/null || true
@@ -110,6 +123,9 @@ start_remoteproc() {
 	# without stopping the now-running remote processor.
 	rmmod cvitek_mailbox 2>/dev/null || true
 	wait_firmware_console || exit 1
+	# Keep the first console ring: it carries the remote-DB load result and the
+	# BMI calibration offset before the 1 kHz telemetry overwrites it.
+	timeout 2 cop log >/var/log/c906-boot.log 2>/dev/null || true
 	KEEP_REMOTEPROC=1 sh /etc/init.d/load-systemko.sh start
 	# Prevent udev from racing the next boot; the remoteproc driver stays loaded.
 	set_cmdqu_blacklist

@@ -121,7 +121,7 @@
 };
 
 &i2c4 {
-        statuc = "okay";
+        status = "okay";
         gt9xx: gt9xx@14 {
                 compatible = "goodix,gt911";
                 reg = <0x14>;
@@ -259,21 +259,23 @@
         };
 #ifndef __UBOOT__        
 	/*
-	 * The two 4 KiB pages the C906L firmware shares with Linux: console (index 0)
-	 * and shared page (index 1).  They sit inside fast_image, which already
-	 * reserves the range, so this node reserves nothing -- it gives userspace a
-	 * mapping through UIO and a stable name.
+	 * The three 4 KiB pages the C906L firmware shares with Linux: console
+	 * (index 0), shared page (index 1) and the raw config snapshot page
+	 * (index 2).  They sit inside fast_image, which already reserves the range,
+	 * so this node reserves nothing -- it gives userspace a mapping through UIO
+	 * and a stable name.
 	 * No interrupts: mailbox IRQ 101 belongs to cv181x_rtos_cmdqu alone, and the
 	 * firmware notification rides its RTOS_CMDQU_WAIT_EVENT ioctl.
-	 * 两个 4 KiB 页（console = map 0，共享页 = map 1）：它们落在 fast_image 里，
-	 * 这里只提供 UIO 映射和一个稳定的名字。不带中断：mailbox 的 IRQ 101 归
+	 * 三个 4 KiB 页（console = map 0，共享页 = map 1，config = map 2）：它们落在
+	 * fast_image 里，这里只提供 UIO 映射和一个稳定的名字。不带中断：mailbox 的 IRQ 101 归
 	 * cv181x_rtos_cmdqu 独占，固件通知走它的 RTOS_CMDQU_WAIT_EVENT。
 	 */
 	rtos_pages: rtos-pages@8ffdb000 {
 		compatible = "generic-uio";
 		reg = <0x0 0x8FFDB000 0x0 0x1000>,
-		      <0x0 0x8FFDC000 0x0 0x1000>;
-		reg-names = "console", "shared";
+		      <0x0 0x8FFDC000 0x0 0x1000>,
+		      <0x0 0x8FFDD000 0x0 0x1000>;
+		reg-names = "console", "shared", "config";
 		linux,uio-name = "rtos-pages";
 	};
 
