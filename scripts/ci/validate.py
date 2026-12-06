@@ -922,18 +922,23 @@ def validate_guidance_pages(config_root: Path, allow_missing_artifacts: bool = F
     if not reg or not names:
         fail("maixcam: rtos-pages needs reg and reg-names")
     cells = dts_cells(reg.group("value"))
-    if len(cells) != 8:
-        fail(f"maixcam: rtos-pages needs two <addr size> pairs, got {cells}")
+    if len(cells) != 12:
+        fail(f"maixcam: rtos-pages needs three <addr size> pairs, got {cells}")
     regions = [
         ((cells[0] << 32) | cells[1], (cells[2] << 32) | cells[3]),
         ((cells[4] << 32) | cells[5], (cells[6] << 32) | cells[7]),
+        ((cells[8] << 32) | cells[9], (cells[10] << 32) | cells[11]),
     ]
     reg_names = re.findall(r'"([^"]+)"', names.group("value"))
-    if reg_names != ["console", "shared"]:
-        fail(f"maixcam: rtos-pages reg-names must be console/shared, got {reg_names}")
+    if reg_names != ["console", "shared", "config"]:
+        fail(
+            "maixcam: rtos-pages reg-names must be console/shared/config, "
+            f"got {reg_names}"
+        )
     expected = [
         (memory_map.GUIDANCE_CONSOLE_PAGE_ADDR, memory_map.GUIDANCE_PAGE_SIZE),
         (memory_map.GUIDANCE_SHARED_PAGE_ADDR, memory_map.GUIDANCE_PAGE_SIZE),
+        (memory_map.GUIDANCE_CONFIG_PAGE_ADDR, memory_map.GUIDANCE_PAGE_SIZE),
     ]
     if regions != expected:
         fail(f"maixcam: rtos-pages reg {regions} disagrees with memmap {expected}")

@@ -75,6 +75,11 @@ class MemoryMap:
     GUIDANCE_SHARED_PAGE_ADDR = 0x8FFDC000
     GUIDANCE_CONSOLE_PAGE_ADDR = GUIDANCE_SHARED_PAGE_ADDR - GUIDANCE_PAGE_SIZE
     assert GUIDANCE_CONSOLE_PAGE_ADDR + GUIDANCE_PAGE_SIZE == GUIDANCE_SHARED_PAGE_ADDR
+    # 配置快照页紧贴共享页之上，Linux 放核前写入、C906L 只读加载。
+    # The config snapshot page sits directly above the shared page: Linux writes it
+    # before releasing the core and the C906L only reads it back.
+    GUIDANCE_CONFIG_PAGE_ADDR = GUIDANCE_SHARED_PAGE_ADDR + GUIDANCE_PAGE_SIZE
+    assert GUIDANCE_CONFIG_PAGE_ADDR == 0x8FFDD000
 
     # ==============================
     # OpenSBI | arm-trusted-firmware
