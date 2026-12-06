@@ -339,6 +339,43 @@ def check_maixcam_dma_partition(dts_text: str, memmap_text: str) -> None:
         )
 
 
+def check_maixcam_spi0_razver(dts_text: str) -> None:
+    """SPI0 is the Razver link and must stay on a fixed clock.
+
+    RazverMaster（vision app 侧）把 VENC 的 H.264 access unit 从 `/dev/spidev0.0` 发出去，
+    所以 SPI0 必须是 `okay`、必须带一个 `spidev@0`，而且**不能**引用厂商 clock provider：
+    SPI 的门控/复位和 C906L 的时钟计划在同一块 RCC 寄存器里，Linux 侧只读一个 fixed-clock，
+    真正的门控由 u-boot 在放核之前打开（`configs/<board>/u-boot/cvi_board_init.c`）。
+
+    RazverMaster (vision side) sends VENC H.264 access units out of `/dev/spidev0.0`, so
+    SPI0 has to be `okay`, carry a `spidev@0`, and must *not* reference the vendor clock
+    provider: the SPI gate/reset live in the RCC block the C906L's clock plan also writes.
+    Linux reads a fixed clock only; u-boot opens the gate before the core is released.
+    """
+    if not re.search(r"&spi0\s*\{[^}]*status\s*=\s*\"okay\"", dts_text, re.DOTALL):
+        fail("maixcam: &spi0 must be enabled: it is the Razver H.264 link")
+    if not re.search(r"&spi0\s*\{[^}]*spidev@0\s*\{[^}]*rohm,dh2228fv", dts_text,
+                     re.DOTALL):
+        fail("maixcam: &spi0 needs a spidev@0 (rohm,dh2228fv) for RazverMaster")
+    if re.search(r"&spi0\s*\{[^}]*clocks\s*=\s*<&clk", dts_text, re.DOTALL):
+        fail(
+            "maixcam: &spi0 must not take the vendor clock: enabling it through the clk "
+            "driver writes the RCC block the C906L's clock plan owns.  Use a fixed-clock "
+            "and let u-boot open the gate before the core is released."
+        )
+    frequency = re.search(r"&spi0\s*\{[^}]*spi-max-frequency\s*=\s*<(\d+)>", dts_text,
+                          re.DOTALL)
+    if not frequency:
+        fail("maixcam: &spi0 must state spi-max-frequency")
+    if int(frequency.group(1)) > 25000000:
+        fail(
+            "maixcam: spi-max-frequency %s is above the 25 MHz this link needs: the Razver "
+            "protocol waits for an ACK per 2 KiB frame and sleeps 3 ms per transfer, so "
+            "throughput is fixed at roughly 400 KB/s and a faster clock only adds edge risk"
+            % frequency.group(1)
+        )
+
+
 def check_maixcam_pwm_ownership(dts_text: str, rootfs_text: str) -> None:
     """Every PWM controller belongs to the C906L, and the console must stay off UART0.
 
@@ -711,6 +748,10 @@ def validate_boards(config_root: Path, entries: list[dict[str, object]]) -> None
                 "\n".join(path.read_text(encoding="utf-8")
                            for path in sorted(dts_directory.glob("*.dts"))),
                 (REPO_ROOT / "scripts/setup_rootfs.sh").read_text(encoding="utf-8"),
+            )
+            check_maixcam_spi0_razver(
+                "\n".join(path.read_text(encoding="utf-8")
+                           for path in sorted(dts_directory.glob("*.dts"))),
             )
         resolved = {relative: resolve_file(config_root, board, relative) for relative in REQUIRED_BOARD_FILES}
         validate_uboot_defconfig(board, resolved["u-boot/defconfig"])

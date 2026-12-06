@@ -467,6 +467,14 @@ CONFIG_RPMSG_TTY=m
 CONFIG_SERIAL_DEV_BUS=y
 CONFIG_HW_RANDOM=y
 CONFIG_I2C=y
+# SPI0 是 Razver 的链路（H.264 access unit 从 vision app 的 topic 出来，经
+# /dev/spidev0.0 发给 Razver）。SPI2 保持关闭：它是 C906L 的 BMI088 总线。
+# SPI0 is the Razver link (H.264 access units leave the vision app's topic and go to
+# Razver over /dev/spidev0.0).  SPI2 stays off: it is the C906L's BMI088 bus.
+CONFIG_SPI=y
+CONFIG_SPI_DESIGNWARE=y
+CONFIG_SPI_DW_MMIO=y
+CONFIG_SPI_SPIDEV=y
 CONFIG_I2C_CHARDEV=y
 CONFIG_I2C_MUX=y
 CONFIG_I2C_DESIGNWARE_PLATFORM=y

@@ -56,6 +56,41 @@
 	status = "disabled";
 };
 
+/*
+ * SPI0 是 Razver 的链路：vision app 的 RazverMaster 把 VENC 出来的 H.264 access unit
+ * 按 Annex-B 分片，经 /dev/spidev0.0 发给 Razver。视频本体走 VENC→topic→SPI，和两个核
+ * 之间的共享页无关；这里只提供 SPI 控制器。
+ *
+ * SPI0 的输入时钟由 C906L 的 RCC 计划设成 187.5 MHz（ClockId::Spi，8 分频）。Linux 侧
+ * 用 fixed-clock 声明同一个频率：dw-apb-ssi 由此算分频，而不去写那颗核也在写的共享
+ * 时钟寄存器（RCC 的 CLK_EN1/RSTGEN 由 u-boot 在放核之前摆好）。
+ */
+/ {
+	spi0_clk: spi0-clock {
+		compatible = "fixed-clock";
+		clock-frequency = <187500000>;
+		#clock-cells = <0>;
+	};
+
+	aliases {
+		/* 钉死总线号：RazverMaster 打开的是 /dev/spidev0.0。 */
+		spi0 = &spi0;
+	};
+};
+
+&spi0 {
+	status = "okay";
+	num-cs = <1>;
+	clocks = <&spi0_clk>;
+	/* 8 MHz 已经够：协议每 2 KiB 帧等一次 ACK，另有固定 3 ms 节流，实测码率约
+	 * 78 KB/s（H264FileRecorder 的 bytes/AU 反算），这条链路的上限约 400 KB/s。 */
+	spidev@0 {
+		compatible = "rohm,dh2228fv";
+		reg = <0>;
+		spi-max-frequency = <8000000>;
+	};
+};
+
 /delete-node/ &vdev0vring0;
 /delete-node/ &vdev0vring1;
 /delete-node/ &vdev0buffer;

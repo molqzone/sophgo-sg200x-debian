@@ -32,6 +32,24 @@ int cvi_board_init(void)
 {
         uint32_t val;
 
+        /* SPI0 → Razver（MIPI 组 pad，功能 6）。同组的 PAD_MIPI_TXM0/TXP0 已经归
+         * 舵机 PWM14/PWM15，这四个是剩下的一整组，正好够 SCK/CS/SDO/SDI。
+         * SPI0 for the Razver link (MIPI pad group, function 6).  TXM0/TXP0 in the
+         * same group drive the servo PWM14/PWM15, so these four are the free set.
+         *
+         * 这两条 RCC 写必须留在放核之前：SPI 的门控/复位寄存器和 C906L 的时钟计划
+         * 是同一块，Linux 侧只读 fixed-clock，不再碰 RCC（DMAC 就是碰了这块把整板
+         * 挂住的）。Both RCC writes belong before the core is released: the SPI gate
+         * and reset live in the block the C906L's clock plan also writes, and Linux
+         * only reads a fixed clock for this controller.
+         */
+        mmio_write_32(0x030011A4, 0x6); // PAD_MIPI_TXM2 -> SPI0_SCK
+        mmio_write_32(0x030011A8, 0x6); // PAD_MIPI_TXP2 -> SPI0_CS_X
+        mmio_write_32(0x030011AC, 0x6); // PAD_MIPI_TXM1 -> SPI0_SDO
+        mmio_write_32(0x030011B0, 0x6); // PAD_MIPI_TXP1 -> SPI0_SDI
+        mmio_write_32(0x03002004, mmio_read_32(0x03002004) | (1u << 9));  // clk_apb_spi0 gate
+        mmio_write_32(0x03003004, mmio_read_32(0x03003004) | (1u << 8));  // SPI0 out of reset
+
         // LED 
         //mmio_write_32(0x03001038, 0x3); // SD0_PWR_EN/XGPIOA_14
         PINMUX_CONFIG(SD0_PWR_EN, XGPIOA_14);
