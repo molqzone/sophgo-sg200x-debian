@@ -6,9 +6,16 @@ ConditionPathExists=!/var/lib/rtos-boot-guard/quarantine
 
 [Service]
 Type=simple
-Environment=RTOS_HEALTH_DOORBELL_LIMIT=1
+# 单次丢应答就隔离+重启太脆：cop send 的超时是 3 s，一次总线/调度抖动就会
+# 把整板重启（现场已经出现过）。连续 3 次仍不答才认定门铃死了。
+# One missed reply must not reboot the board: `cop send` gives up after 3 s and a
+# single scheduling hiccup was enough to take the whole board down (seen in the
+# field).  Three consecutive misses are treated as a dead doorbell.
+Environment=RTOS_HEALTH_DOORBELL_LIMIT=3
 Environment=RTOS_HEALTH_HEAD_STALE_LIMIT=10
-Environment=RTOS_HEALTH_STARTUP_GRACE=0
+# 放核后固件要一两秒才把门铃挂上来，首个采样留出宽限。
+# The firmware needs a moment after the core is released before it answers.
+Environment=RTOS_HEALTH_STARTUP_GRACE=8
 Environment=RTOS_HEALTH_PERIOD=2
 ExecStart=/usr/local/sbin/rtos-health
 ExecStop=/usr/local/sbin/rtos-boot-guard clean-shutdown
