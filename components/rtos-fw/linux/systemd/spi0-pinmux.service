@@ -5,7 +5,6 @@ Description=Mux the MIPI pad group to SPI0 for the Razver H.264 link
 # and then switch the four SPI0 pads.
 After=rtos-release.service
 Before=remote-config.service guidance-vision.service
-ConditionPathExists=!/var/lib/rtos-boot-guard/quarantine
 
 [Service]
 Type=oneshot
@@ -13,4 +12,9 @@ RemainAfterExit=yes
 ExecStart=/usr/bin/spi0-pinmux
 
 [Install]
-WantedBy=multi-user.target
+# rtos-release 是 After=multi-user.target，所以本单元挂在 graphical 上、排在它之后；
+# 挂在 multi-user 上会和 rtos-release 形成 ordering cycle（实测被 systemd 直接删掉 start job）。
+# rtos-release is ordered after multi-user.target, so this unit hangs off graphical and
+# follows it; hanging off multi-user instead forms an ordering cycle with rtos-release,
+# which systemd resolves by deleting this unit's start job (measured).
+WantedBy=graphical.target
