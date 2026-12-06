@@ -25,9 +25,11 @@ from typing import NamedTuple
 
 TUNE = 6
 QUERY = 7
-SNAPSHOT = 8
+DIAG = 9
+DB_WORD = 10
 REJECTED = 0xFFFFFFFF
 REPLY_RE = re.compile(r"sent type=(\d+) seq=(\d+), reply=0x([0-9a-fA-F]{8})")
+LOCK_PATH = "/tmp/rtos-doorbell.lock"
 
 
 class Param(NamedTuple):
@@ -76,7 +78,12 @@ def call(cop: str, kind: int, payload: bytes) -> Reply:
     if len(payload) > 16:
         raise ValueError("control-slot payload is at most 16 bytes")
     command = [cop, "send", "--type", str(kind), "--payload", payload.hex()]
-    with open("/run/rtos-doorbell.lock", "a") as lock:
+    lock_fd = os.open(LOCK_PATH, os.O_CREAT | os.O_RDWR, 0o666)
+    try:
+        os.chmod(LOCK_PATH, 0o666)
+    except OSError:
+        pass
+    with os.fdopen(lock_fd, "a") as lock:
         deadline = time.monotonic() + 5.0
         while True:
             try:
@@ -132,25 +139,35 @@ def set_param(cop: str, param: Param, value: float) -> float:
     return value
 
 
+def db_words(cop: str, name: str, count: int) -> bytes:
+    """Read `count` 32-bit words of one database record, low word first.
+
+    The C906L answers one word per command on purpose: it exposes its database
+    read-only, because the config page itself belongs to Linux.
+    """
+    key = config_key(name)
+    data = b""
+    for word in range(count):
+        payload = struct.pack("<IB3x", key, word)
+        reply = call(cop, DB_WORD, payload)
+        if reply.reply == REJECTED:
+            raise RuntimeError(f"{name} word {word} is not in the C906 database")
+        data += struct.pack("<I", reply.reply)
+    return data
+
+
+def diag(cop: str, action: int) -> None:
+    reply = call(cop, DIAG, bytes([action]) + bytes(15))
+    if reply.reply == REJECTED:
+        raise RuntimeError("firmware rejected the diagnostic command")
+    print(f"diagnostic {action}: ok")
+
+
 def _remote_db() -> str:
     tool = shutil.which("remote-db")
     if tool is None:
         raise RuntimeError("remote-db is not installed")
     return tool
-
-
-def _dump_page() -> dict[str, bytes]:
-    result = subprocess.run(
-        [_remote_db(), "dump-page"], capture_output=True, text=True, check=False, timeout=5
-    )
-    if result.returncode != 0:
-        raise RuntimeError(result.stderr.strip() or "remote-db dump-page failed")
-    records = {}
-    for line in result.stdout.splitlines():
-        key, sep, value = line.partition("=")
-        if sep and key:
-            records[key] = bytes.fromhex(value)
-    return records
 
 
 def save_config(cop: str, allow_high_risk: bool = False) -> None:
@@ -162,12 +179,11 @@ def save_config(cop: str, allow_high_risk: bool = False) -> None:
             "surface.accel_gate_enabled is 0 (bench/high-risk); "
             "pass --allow-high-risk to persist it"
         )
-    reply = call(cop, SNAPSHOT, b"")
-    if reply.reply == REJECTED:
-        raise RuntimeError("firmware rejected the database snapshot")
-    # Start from the firmware's live Database (BMI calibration and future
-    # non-PageLink keys), then overlay the control-loop registry values.
-    records = _dump_page()
+    # Every record comes from the live C906L values: the control-loop registry
+    # answers through QUERY, and the BMI088 calibration record is read word by
+    # word through DB_WORD.  Nothing is copied out of the boot-time page, so a
+    # `save` cannot persist a snapshot older than the running loops.
+    records = {"bmi088_gyro_data": db_words(cop, "bmi088_gyro_data", 3)}
     for name, param in PARAMS.items():
         records[name] = struct.pack("<f", get_param(cop, param))
     command = [_remote_db(), "commit", "--file", "/mnt/data/remote-db.bin"]
@@ -226,6 +242,8 @@ def main() -> int:
         help="allow saving surface.accel_gate_enabled=0",
     )
     sub.add_parser("load", help="apply the raw A/B snapshot to the control loops")
+    sub.add_parser("cali", help="run the real `bmi088 cali` RamFS command")
+    sub.add_parser("list-offset", help="print the current BMI088 gyro offset")
 
     args = parser.parse_args()
 
@@ -241,6 +259,14 @@ def main() -> int:
 
         if args.verb == "load":
             load_config(args.cop)
+            return 0
+
+        if args.verb == "cali":
+            diag(args.cop, 0)
+            return 0
+
+        if args.verb == "list-offset":
+            diag(args.cop, 1)
             return 0
 
         if args.verb == "set":
