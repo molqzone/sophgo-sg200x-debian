@@ -1,0 +1,119 @@
+#!/bin/sh
+# RTOS boot guard: keep Linux bootable when the little core wedges the SoC.
+#
+# State is persistent under /var/lib/rtos-boot-guard. The guard never rewrites
+# firmware; it only decides whether rtos-release.service may start the core.
+set -u
+
+STATE_DIR=${RTOS_BOOT_GUARD_STATE_DIR:-/var/lib/rtos-boot-guard}
+QUARANTINE=$STATE_DIR/quarantine
+LAST_BOOT=$STATE_DIR/last_boot_id
+CLEAN_SHUTDOWN=$STATE_DIR/clean_shutdown_boot_id
+HEALTHY=$STATE_DIR/healthy_boot_id
+BOOT_ATTEMPT=$STATE_DIR/boot_attempt
+REASON=$STATE_DIR/quarantine_reason
+BOOT_ID=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || echo unknown)
+RECOVERY_LOG=${RTOS_RECOVERY_LOG:-/var/log/rtos-recovery.log}
+
+log() {
+  logger -t rtos-boot-guard "$*" 2>/dev/null || true
+}
+
+recovery_log() {
+  message="$(date -u +%Y-%m-%dT%H:%M:%SZ) boot=$BOOT_ID $*"
+  printf '%s\n' "$message" >>"$RECOVERY_LOG" 2>/dev/null || true
+  logger -t rtos-recovery "$message" 2>/dev/null || true
+}
+
+write_atomic() {
+  path=$1
+  value=$2
+  mkdir -p "$STATE_DIR"
+  tmp="$path.tmp.$$"
+  printf '%s\n' "$value" > "$tmp"
+  mv -f "$tmp" "$path"
+}
+
+prepare() {
+  mkdir -p "$STATE_DIR"
+  if [ -e "$QUARANTINE" ]; then
+    log "quarantine active; RTOS will not start"
+    exit 0
+  fi
+
+  if [ -s "$LAST_BOOT" ]; then
+    previous=$(cat "$LAST_BOOT" 2>/dev/null || echo unknown)
+    clean=$(cat "$CLEAN_SHUTDOWN" 2>/dev/null || echo none)
+    if [ "$previous" != "$clean" ]; then
+      write_atomic "$REASON" "previous boot $previous did not shut down cleanly"
+      : > "$QUARANTINE"
+      log "previous boot did not shut down cleanly; quarantining RTOS"
+      recovery_log "self-recovery: quarantined RTOS because previous boot $previous did not shut down cleanly (clean=$clean)"
+      sync
+      exit 0
+    fi
+  fi
+
+  write_atomic "$LAST_BOOT" "$BOOT_ID"
+  rm -f "$CLEAN_SHUTDOWN" "$HEALTHY"
+  : > "$BOOT_ATTEMPT"
+  log "boot $BOOT_ID allowed to start RTOS"
+}
+
+healthy() {
+  if [ -e "$QUARANTINE" ]; then
+    exit 0
+  fi
+  write_atomic "$HEALTHY" "$BOOT_ID"
+  rm -f "$BOOT_ATTEMPT"
+  log "RTOS healthy on boot $BOOT_ID"
+}
+
+quarantine() {
+  reason=${1:-manual quarantine}
+  write_atomic "$REASON" "$reason"
+  : > "$QUARANTINE"
+  log "RTOS quarantined: $reason"
+  recovery_log "self-recovery: quarantine requested: $reason"
+  sync
+}
+
+clean_shutdown() {
+  healthy_id=$(cat "$HEALTHY" 2>/dev/null || echo none)
+  if [ "$healthy_id" = "$BOOT_ID" ]; then
+    write_atomic "$CLEAN_SHUTDOWN" "$BOOT_ID"
+    sync
+    rm -f "$BOOT_ATTEMPT"
+    log "clean shutdown recorded for boot $BOOT_ID"
+    recovery_log "self-recovery: clean shutdown recorded"
+  else
+    log "boot $BOOT_ID never reached healthy; not recording clean shutdown"
+    recovery_log "self-recovery: clean-shutdown requested but boot never reached healthy (healthy=$healthy_id)"
+  fi
+}
+
+clear() {
+  rm -f "$QUARANTINE" "$REASON" "$LAST_BOOT" "$CLEAN_SHUTDOWN" "$HEALTHY" "$BOOT_ATTEMPT"
+  log "quarantine cleared; next boot may start RTOS"
+  recovery_log "self-recovery: quarantine cleared; next boot may start RTOS"
+  sync
+}
+
+status() {
+  printf 'boot_id=%s\n' "$BOOT_ID"
+  printf 'quarantine=%s\n' "$([ -e "$QUARANTINE" ] && echo yes || echo no)"
+  printf 'last_boot=%s\n' "$(cat "$LAST_BOOT" 2>/dev/null || echo none)"
+  printf 'healthy=%s\n' "$(cat "$HEALTHY" 2>/dev/null || echo none)"
+  printf 'clean_shutdown=%s\n' "$(cat "$CLEAN_SHUTDOWN" 2>/dev/null || echo none)"
+  printf 'reason=%s\n' "$(cat "$REASON" 2>/dev/null || echo none)"
+}
+
+case ${1:-prepare} in
+  prepare) prepare ;;
+  healthy) healthy ;;
+  quarantine) quarantine "${2:-manual quarantine}" ;;
+  clean-shutdown) clean_shutdown ;;
+  clear) clear ;;
+  status) status ;;
+  *) echo "Usage: $0 {prepare|healthy|quarantine [reason]|clean-shutdown|clear|status}" >&2; exit 2 ;;
+esac

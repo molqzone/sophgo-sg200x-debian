@@ -1,0 +1,87 @@
+#!/bin/sh
+# Watch RTOS liveness through the product doorbell. Telemetry freshness is a
+# separate degraded signal: a stalled publisher must not reboot a live core.
+set -u
+
+STATE_DIR=${RTOS_BOOT_GUARD_STATE_DIR:-/var/lib/rtos-boot-guard}
+QUARANTINE=$STATE_DIR/quarantine
+GUARD=${RTOS_BOOT_GUARD_BIN:-/usr/local/sbin/rtos-boot-guard}
+SYSTEMCTL=${RTOS_SYSTEMCTL_BIN:-systemctl}
+RECOVERY_LOG=${RTOS_RECOVERY_LOG:-/var/log/rtos-recovery.log}
+BOOT_ID=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || echo unknown)
+
+recovery_log() {
+  message="$(date -u +%Y-%m-%dT%H:%M:%SZ) boot=$BOOT_ID $*"
+  printf '%s\n' "$message" >>"$RECOVERY_LOG" 2>/dev/null || true
+  logger -t rtos-recovery "$message" 2>/dev/null || true
+}
+DOORBELL_LIMIT=${RTOS_HEALTH_DOORBELL_LIMIT:-1}
+HEAD_STALE_LIMIT=${RTOS_HEALTH_HEAD_STALE_LIMIT:-10}
+STARTUP_GRACE=${RTOS_HEALTH_STARTUP_GRACE:-0}
+PERIOD=${RTOS_HEALTH_PERIOD:-2}
+
+started_at=$(date +%s)
+last_head=
+doorbell_fails=0
+head_stale=0
+healthy_marked=0
+degraded_logged=0
+exec 9>/run/rtos-doorbell.lock
+chmod 0666 /run/rtos-doorbell.lock 2>/dev/null || true
+
+while true; do
+  if [ -e "$QUARANTINE" ]; then
+    exit 0
+  fi
+
+  if ! flock -x -w 5 9; then
+    logger -t rtos-health "doorbell busy; skipping this health sample" 2>/dev/null || true
+    sleep "$PERIOD"
+    continue
+  fi
+  reply=$(timeout 3s cop send --type 5 2>/dev/null)
+  flock -u 9
+  if printf '%s\n' "$reply" | grep -q 'reply='; then
+    doorbell_fails=0
+  else
+    doorbell_fails=$((doorbell_fails + 1))
+  fi
+
+  head=$(timeout 3s cop status 2>/dev/null | awk '/^head/{print $3}')
+  if [ -n "$head" ] && [ "$head" != "$last_head" ]; then
+    head_stale=0
+    last_head=$head
+  else
+    head_stale=$((head_stale + 1))
+  fi
+
+  now=$(date +%s)
+  if [ $((now - started_at)) -lt "$STARTUP_GRACE" ]; then
+    sleep "$PERIOD"
+    continue
+  fi
+
+  if [ "$doorbell_fails" -eq 0 ] && [ "$healthy_marked" -eq 0 ]; then
+    "$GUARD" healthy
+    recovery_log "self-recovery: RTOS healthy (doorbell replied)"
+    healthy_marked=1
+  fi
+
+  if [ "$doorbell_fails" -ge "$DOORBELL_LIMIT" ]; then
+    reason="RTOS doorbell unresponsive"
+    "$GUARD" quarantine "$reason"
+    recovery_log "self-recovery: rebooting into Linux-only mode: $reason reply='${reply}' head='${head}' fails=$doorbell_fails limit=$DOORBELL_LIMIT"
+    sync
+    "$SYSTEMCTL" reboot --no-block
+    exit 0
+  fi
+
+  if [ "$head_stale" -ge "$HEAD_STALE_LIMIT" ] && [ "$degraded_logged" -eq 0 ]; then
+    logger -t rtos-health "telemetry head stale for $HEAD_STALE_LIMIT checks; doorbell still alive" 2>/dev/null || true
+    degraded_logged=1
+  elif [ "$head_stale" -eq 0 ]; then
+    degraded_logged=0
+  fi
+
+  sleep "$PERIOD"
+done

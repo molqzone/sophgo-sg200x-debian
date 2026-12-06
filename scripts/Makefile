@@ -268,6 +268,7 @@ $(BUILDDIR)/linux-prepare-patch-stamp: $(BUILDDIR)/linux-prepare-checkout-stamp
 		grep -Fq "boot trace host sentinel at 0x%llx" $(BUILDDIR)/kernel/drivers/remoteproc/cvitek_remoteproc.c; \
 		grep -Fq 'return "reply_posted"' $(BUILDDIR)/kernel/drivers/remoteproc/cvitek_remoteproc.c; \
 		grep -Fq 'cvitek,boot-trace' $(BUILDDIR)/kernel/drivers/remoteproc/cvitek_remoteproc.c; \
+		grep -Fq "C906L cannot be stopped without a power cycle; refusing stop" $(BUILDDIR)/kernel/drivers/remoteproc/cvitek_remoteproc.c; \
 	fi
 	@cp $(BOARD_LINUX_DEFCONFIG) $(BUILDDIR)/kernel/arch/riscv/configs/${BOARD}_defconfig
 	@$(foreach file, $(wildcard $(CONFIG_ROOT)/common/dts/$(CHIP)/*), cp $(file) $(BUILDDIR)/kernel/arch/riscv/boot/dts/cvitek/;)
