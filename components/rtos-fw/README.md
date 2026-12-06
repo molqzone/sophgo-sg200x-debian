@@ -161,6 +161,26 @@ The slot -- rather than a second driver -- is deliberate: the vendor module's
 `request_irq()` is exclusive and `uio_pdrv_genirq` does not share interrupts, so
 IRQ 101 has exactly one owner and the notification has to ride on it.
 
+### Boot quarantine
+
+`rtos-boot-guard` keeps Linux bootable if C906L wedges the SoC. It never rewrites
+the firmware ELF.
+
+- Before `rtos-release.service`, the guard records the current boot and checks
+  whether the previous boot shut down cleanly after becoming healthy.
+- An unclean previous boot creates `/var/lib/rtos-boot-guard/quarantine`.
+- In quarantine, `rtos-release.service` and `guidance-vision.service` are skipped;
+  Linux still boots normally.
+- `rtos-health.service` watches the product doorbell. One failed challenge
+  quarantines the core and reboots into Linux-only mode; telemetry freshness is
+  only a degraded signal.
+- If the big core itself wedges, the hardware watchdog resets the board and the
+  next boot sees the missing clean-shutdown marker and quarantines C906L.
+- Quarantine is one-shot: after the Linux-only boot stays up for 30 seconds,
+  `rtos-quarantine-clear.service` clears it, so the following reboot may start
+  C906L again. `sudo rtos-boot-guard clear` still clears it immediately. Clearing
+  the marker never changes `/lib/firmware/c906-mcu.elf`.
+
 ## Userspace mapping (UIO, not /dev/mem)
 
 The board DTS declares both pages as one `generic-uio` node

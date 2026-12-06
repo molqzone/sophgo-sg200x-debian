@@ -1,8 +1,7 @@
 #!/bin/sh
 # 从核看门狗：用**产品自己的门铃**（`cop send --type 5`）做 ping。
-# 连续 N 次没有回执 → 认为从核停死 → 通过 remoteproc 重启它。
-# Little-core watchdog: ping with the product's own doorbell (`cop send --type 5`).
-# N consecutive misses -> the core is considered dead -> restart it through remoteproc.
+# 连续 N 次没有回执 → 认为从核停死 → 写入 quarantine 并整机重启。
+# N consecutive misses -> quarantine the core and reboot the whole board.
 #
 # 为什么用门铃而不是心跳字：门铃走的是**完整的数据通路**（PLIC → M-mode 转发 → S-mode 驱动 →
 # 邮箱回执）。从核只要这一路还通，业务就是活的；反过来任何一处断了都应该算"从核不可用"。
@@ -22,8 +21,16 @@ RECOVER=${MCU_WATCHDOG_RECOVER:-0}
 
 seen_ok=0
 fails=0
+exec 9>/run/rtos-doorbell.lock
 while true; do
-  if cop send --type 5 2>/dev/null | grep -q 'reply='; then
+  doorbell_ok=0
+  if flock -x -w 5 9; then
+    if cop send --type 5 2>/dev/null | grep -q 'reply='; then
+      doorbell_ok=1
+    fi
+    flock -u 9
+  fi
+  if [ "$doorbell_ok" = "1" ]; then
     seen_ok=1
     fails=0
   else
@@ -33,17 +40,10 @@ while true; do
   if [ "$seen_ok" = "1" ] && [ "$fails" -ge "$CONF" ]; then
     logger -t mcu-watchdog "no doorbell reply in $fails attempts (recover=$RECOVER)"
     if [ "$RECOVER" = "1" ]; then
-      for d in /sys/class/remoteproc/remoteproc*; do
-        [ -e "$d/name" ] || continue
-        [ "$(cat "$d/name" 2>/dev/null)" = "cv181x-c906_1" ] || continue
-        logger -t mcu-watchdog "restarting $d"
-        echo stop > "$d/state" 2>/dev/null || true
-        sleep 1
-        echo start > "$d/state" 2>/dev/null || true
-      done
-      fails=0
-      seen_ok=0          # 重启之后要重新"亲眼见到"，否则会连环重启
-      sleep "$COOLDOWN"
+      logger -t mcu-watchdog "quarantining unresponsive C906L and rebooting"
+      /usr/local/sbin/rtos-boot-guard quarantine "mcu-watchdog: no doorbell reply in $fails attempts"
+      systemctl reboot --no-block
+      exit 0
     else
       fails=$CONF
     fi

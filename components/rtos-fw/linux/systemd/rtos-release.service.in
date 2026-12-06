@@ -10,8 +10,9 @@ Description=Release the C906L once the boot has finished
 # after that target is reached -- graphical comes after multi-user, so the ordering is
 # acyclic (the old cycle came from the vision unit belonging to multi-user AND being ordered
 # after core).
-After=multi-user.target
+After=multi-user.target rtos-boot-guard.service
 Wants=multi-user.target
+ConditionPathExists=!/var/lib/rtos-boot-guard/quarantine
 
 [Service]
 Type=oneshot

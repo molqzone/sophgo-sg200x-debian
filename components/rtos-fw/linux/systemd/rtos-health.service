@@ -1,0 +1,19 @@
+[Unit]
+Description=Watch RTOS telemetry and quarantine a stale core
+After=rtos-release.service
+Requires=rtos-release.service
+ConditionPathExists=!/var/lib/rtos-boot-guard/quarantine
+
+[Service]
+Type=simple
+Environment=RTOS_HEALTH_DOORBELL_LIMIT=1
+Environment=RTOS_HEALTH_HEAD_STALE_LIMIT=10
+Environment=RTOS_HEALTH_STARTUP_GRACE=0
+Environment=RTOS_HEALTH_PERIOD=2
+ExecStart=/usr/local/sbin/rtos-health
+ExecStop=/usr/local/sbin/rtos-boot-guard clean-shutdown
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=graphical.target

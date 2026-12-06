@@ -1,5 +1,5 @@
 [Unit]
-Description=Ping the little core over its doorbell and restart it if it stops answering
+Description=Quarantine an unresponsive little core and reboot Linux-only
 After=local-fs.target
 
 [Service]
@@ -10,7 +10,7 @@ Type=simple
 ExecStartPre=/bin/sleep 30
 Environment=MCU_WATCHDOG_FAILS=3
 Environment=MCU_WATCHDOG_PERIOD=2
-Environment=MCU_WATCHDOG_RECOVER=0
+Environment=MCU_WATCHDOG_RECOVER=1
 ExecStart=/usr/local/sbin/mcu-watchdog.sh
 Restart=always
 RestartSec=5

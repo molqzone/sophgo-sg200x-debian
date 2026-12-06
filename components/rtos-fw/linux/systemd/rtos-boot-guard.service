@@ -1,0 +1,13 @@
+[Unit]
+Description=Guard RTOS startup after an unclean or unhealthy boot
+DefaultDependencies=no
+After=local-fs.target
+Before=rtos-release.service guidance-vision.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/rtos-boot-guard prepare
+
+[Install]
+WantedBy=multi-user.target

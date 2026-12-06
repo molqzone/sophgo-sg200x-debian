@@ -11,6 +11,7 @@ After=rtos-release.service
 # by hand).  `RequiresMountsFor` makes systemd prepare the mount first.
 RequiresMountsFor=/mnt/system
 Requires=rtos-release.service
+ConditionPathExists=!/var/lib/rtos-boot-guard/quarantine
 StartLimitIntervalSec=300
 StartLimitBurst=5
 
