@@ -1,11 +1,12 @@
 [Unit]
-Description=Clear one-shot RTOS quarantine after Linux-only boot is stable
+Description=Clear one-shot RTOS quarantine and recover the RTOS stack
 After=multi-user.target
 ConditionPathExists=/var/lib/rtos-boot-guard/quarantine
 
 [Service]
 Type=oneshot
-ExecStart=/bin/sh -c 'sleep 30; exec /usr/local/sbin/rtos-boot-guard clear'
+ExecStart=/usr/local/sbin/rtos-quarantine-recover
+TimeoutStartSec=120
 
 [Install]
-WantedBy=graphical.target
+WantedBy=multi-user.target

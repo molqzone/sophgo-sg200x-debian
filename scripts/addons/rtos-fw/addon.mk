@@ -36,8 +36,13 @@ $(BUILDDIR)/rtos-fw-stamp: $(BUILDDIR)/rtos-fw-build-stamp
 		"$(RTOS_FW_COMPONENT)/tools/remote-db" \
 		"$(RTOS_FW_COMPONENT)/tools/copconf" \
 		"$(ROOTFS)/usr/bin/"
+	# `rtos-quarantine-recover` 是 quarantine 标记的清理+重启栈脚本，和 boot-guard
+	# 一样装在 /usr/local/sbin，因为它的调用者是同名 systemd 单元。
+	# `rtos-quarantine-recover` clears the marker and restarts the stack; it lives in
+	# /usr/local/sbin next to boot-guard because the matching unit calls it there.
 	@install -m 0755 "$(RTOS_FW_COMPONENT)/tools/rtos-boot-guard" \
 		"$(RTOS_FW_COMPONENT)/tools/rtos-health" \
+		"$(RTOS_FW_COMPONENT)/tools/rtos-quarantine-recover" \
 		"$(ROOTFS)/usr/local/sbin/"
 	# 唯一的放核单元：after multi-user，参数由 GUIDANCE_FW_LOADER 映射；
 	# 厂商 load-systemko 由 50- 空操作，避免第二次放核。

@@ -1,0 +1,35 @@
+#!/bin/sh
+# Recover the RTOS stack after the one-shot unclean-boot quarantine.
+#
+# rtos-quarantine-clear.service used to clear the guard and stop there.  The
+# release/vision/health units had already been skipped for that boot, so the
+# board stayed Linux-only until somebody rebooted it again.  That is exactly
+# what happens after USB power is removed: the board reboots uncleanly, the
+# guard quarantines the little core once, and the servos never come back.
+set -eu
+
+STATE_DIR=${RTOS_BOOT_GUARD_STATE_DIR:-/var/lib/rtos-boot-guard}
+SETTLE_SECONDS=${RTOS_QUARANTINE_SETTLE_SECONDS:-30}
+
+log() {
+  logger -t rtos-quarantine-recover "$*" 2>/dev/null || true
+}
+
+sleep "$SETTLE_SECONDS"
+
+if [ ! -e "$STATE_DIR/quarantine" ]; then
+  log "no quarantine present; nothing to recover"
+  exit 0
+fi
+
+/usr/local/sbin/rtos-boot-guard clear
+log "quarantine cleared; starting RTOS stack"
+
+systemctl reset-failed rtos-release.service guidance-vision.service \
+  rtos-health.service 2>/dev/null || true
+
+systemctl start rtos-release.service
+systemctl start guidance-vision.service
+systemctl start rtos-health.service
+
+log "RTOS stack start requested"
