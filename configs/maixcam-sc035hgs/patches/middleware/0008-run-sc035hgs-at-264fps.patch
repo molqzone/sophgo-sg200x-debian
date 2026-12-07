@@ -42,7 +42,7 @@ diff --git a/sample/common/sample_common_sensor.c b/sample/common/sample_common_
  		break;
  	case SMS_SC035HGS_MIPI_480P_180FPS_10BIT:
 -		pstPubAttr->f32FrameRate = 180;
-+		pstPubAttr->f32FrameRate = 264;
++		pstPubAttr->f32FrameRate = 258;
  		break;
  	case SMS_SC035GS_MIPI_480P_120FPS_12BIT:
  	case SMS_SC035GS_1L_MIPI_480P_120FPS_10BIT:

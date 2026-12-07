@@ -7,7 +7,7 @@ index 2911972..89d0435 100644
  	},
  	[SC035HGS_MODE_640X480P180] = {
 -		.name = "480p180",
-+		.name = "640x320p264",
++		.name = "640x320p258",
  		.astImg[0] = {
  			.stSnsSize = {
  				.u32Width = 640,
@@ -29,15 +29,15 @@ index 2911972..89d0435 100644
  		},
 -		.f32MaxFps = 180,
 -		.f32MinFps = 1.45, /* 528 * 180 / 0xFFFF */
-+		.f32MaxFps = 264,
++		.f32MaxFps = 258,
 +		.f32MinFps = 1.45, /* 360 * 264 / 0xFFFF */
  		.u32HtsDef = 852,
 -		.u32VtsDef = 528,
-+		.u32VtsDef = 360,
++		.u32VtsDef = 368,
  		.stExp[0] = {
  			.u16Min = 1,
 -			.u16Max = 522 << 4,// (vts - 6) * 16
-+			.u16Max = 354 << 4,// (vts - 6) * 16
++			.u16Max = 362 << 4,// (vts - 6) * 16
  			.u16Def = 400 << 4,
  			.u16Step = 1,
  		},
@@ -60,7 +60,7 @@ index a594519..d404e20 100644
 +	sc035hgs_write_register(ViPipe, 0x3212, 0x00);
 +	sc035hgs_write_register(ViPipe, 0x3213, 0x50);
 +	sc035hgs_write_register(ViPipe, 0x320e, 0x01);
-+	sc035hgs_write_register(ViPipe, 0x320f, 0x68);
++	sc035hgs_write_register(ViPipe, 0x320f, 0x70);
  	sc035hgs_write_register(ViPipe, 0x3217, 0x00);
  	sc035hgs_write_register(ViPipe, 0x3218, 0x00);
  	sc035hgs_write_register(ViPipe, 0x3220, 0x10);
