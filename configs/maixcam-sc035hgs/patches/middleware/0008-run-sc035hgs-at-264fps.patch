@@ -1,0 +1,48 @@
+diff --git a/sample/common/sample_common_sensor.c b/sample/common/sample_common_sensor.c
+--- a/sample/common/sample_common_sensor.c
++++ b/sample/common/sample_common_sensor.c
+@@ -548,6 +548,17 @@
+ 	SAMPLE_COMM_SNS_GetSize(enSnsType, &enPicSize);
+ 	SAMPLE_COMM_SNS_GetPicSize(enPicSize, &stSize);
+ 
++	// 264 fps 模式按 640x320 读出（行 84..395），驱动按尺寸+帧率匹配模式表；
++	// 尺寸仍报 480 行时驱动回 "cmos_set_image_mode(): Not support!"，所以 VI 和
++	// ISP 两个属性都要跟着改。
++	// The 264 fps mode reads 640x320 (rows 84..395) and the driver matches a mode
++	// table entry by size and rate: a 480-row size fails with
++	// "cmos_set_image_mode(): Not support!", so both the VI and the ISP attribute
++	// have to follow.
++	if (enSnsType == SMS_SC035HGS_MIPI_480P_180FPS_10BIT) {
++		stSize.u32Height = 320;
++	}
++
+ 	pstViDevAttr->stSize.u32Width = stSize.u32Width;
+ 	pstViDevAttr->stSize.u32Height = stSize.u32Height;
+ 	pstViDevAttr->stWDRAttr.u32CacheLine = stSize.u32Height;
+@@ -857,6 +868,17 @@
+ 	SAMPLE_COMM_SNS_GetSize(enSnsType, &enPicSize);
+ 	SAMPLE_COMM_SNS_GetPicSize(enPicSize, &stSize);
+ 
++	// 264 fps 模式按 640x320 读出（行 84..395），驱动按尺寸+帧率匹配模式表；
++	// 尺寸仍报 480 行时驱动回 "cmos_set_image_mode(): Not support!"，所以 VI 和
++	// ISP 两个属性都要跟着改。
++	// The 264 fps mode reads 640x320 (rows 84..395) and the driver matches a mode
++	// table entry by size and rate: a 480-row size fails with
++	// "cmos_set_image_mode(): Not support!", so both the VI and the ISP attribute
++	// have to follow.
++	if (enSnsType == SMS_SC035HGS_MIPI_480P_180FPS_10BIT) {
++		stSize.u32Height = 320;
++	}
++
+ 	pstPubAttr->stSnsSize.u32Width = stSize.u32Width;
+ 	pstPubAttr->stSnsSize.u32Height = stSize.u32Height;
+ 	pstPubAttr->stWndRect.u32Width = stSize.u32Width;
+@@ -876,7 +898,7 @@
+ 		pstPubAttr->f32FrameRate = 120;
+ 		break;
+ 	case SMS_SC035HGS_MIPI_480P_180FPS_10BIT:
+-		pstPubAttr->f32FrameRate = 180;
++		pstPubAttr->f32FrameRate = 264;
+ 		break;
+ 	case SMS_SC035GS_MIPI_480P_120FPS_12BIT:
+ 	case SMS_SC035GS_1L_MIPI_480P_120FPS_10BIT:

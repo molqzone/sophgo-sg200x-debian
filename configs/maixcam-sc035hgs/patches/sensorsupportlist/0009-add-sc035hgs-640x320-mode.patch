@@ -1,0 +1,66 @@
+diff --git a/sensor/cv182x/sms_sc035hgs/sc035hgs_cmos_param.h b/sensor/cv182x/sms_sc035hgs/sc035hgs_cmos_param.h
+index 2911972..89d0435 100644
+--- a/sensor/cv182x/sms_sc035hgs/sc035hgs_cmos_param.h
++++ b/sensor/cv182x/sms_sc035hgs/sc035hgs_cmos_param.h
+@@ -60,30 +60,30 @@ static const SC035HGS_MODE_S g_astSC035HGS_mode[SC035HGS_MODE_NUM] = {
+ 		},
+ 	},
+ 	[SC035HGS_MODE_640X480P180] = {
+-		.name = "480p180",
++		.name = "640x320p264",
+ 		.astImg[0] = {
+ 			.stSnsSize = {
+ 				.u32Width = 640,
+-				.u32Height = 480,
++				.u32Height = 320,
+ 			},
+ 			.stWndRect = {
+ 				.s32X = 0,
+ 				.s32Y = 0,
+ 				.u32Width = 640,
+-				.u32Height = 480,
++				.u32Height = 320,
+ 			},
+ 			.stMaxSize = {
+ 				.u32Width = 640,
+-				.u32Height = 480,
++				.u32Height = 320,
+ 			},
+ 		},
+-		.f32MaxFps = 180,
+-		.f32MinFps = 1.45, /* 528 * 180 / 0xFFFF */
++		.f32MaxFps = 264,
++		.f32MinFps = 1.45, /* 360 * 264 / 0xFFFF */
+ 		.u32HtsDef = 852,
+-		.u32VtsDef = 528,
++		.u32VtsDef = 360,
+ 		.stExp[0] = {
+ 			.u16Min = 1,
+-			.u16Max = 522 << 4,// (vts - 6) * 16
++			.u16Max = 354 << 4,// (vts - 6) * 16
+ 			.u16Def = 400 << 4,
+ 			.u16Step = 1,
+ 		},
+diff --git a/sensor/cv182x/sms_sc035hgs/sc035hgs_sensor_ctl.c b/sensor/cv182x/sms_sc035hgs/sc035hgs_sensor_ctl.c
+index a594519..d404e20 100644
+--- a/sensor/cv182x/sms_sc035hgs/sc035hgs_sensor_ctl.c
++++ b/sensor/cv182x/sms_sc035hgs/sc035hgs_sensor_ctl.c
+@@ -334,8 +334,16 @@ static void sc035hgs_linear_1296P180_init(VI_PIPE ViPipe)
+ 	sc035hgs_write_register(ViPipe, 0x303f, 0x01);
+ 	sc035hgs_write_register(ViPipe, 0x320c, 0x03);
+ 	sc035hgs_write_register(ViPipe, 0x320d, 0x54);
+-	sc035hgs_write_register(ViPipe, 0x320e, 0x02);
+-	sc035hgs_write_register(ViPipe, 0x320f, 0x10);
++	sc035hgs_write_register(ViPipe, 0x3208, 0x02);
++	sc035hgs_write_register(ViPipe, 0x3209, 0x80);
++	sc035hgs_write_register(ViPipe, 0x320a, 0x01);
++	sc035hgs_write_register(ViPipe, 0x320b, 0x40);
++	sc035hgs_write_register(ViPipe, 0x3210, 0x00);
++	sc035hgs_write_register(ViPipe, 0x3211, 0x00);
++	sc035hgs_write_register(ViPipe, 0x3212, 0x00);
++	sc035hgs_write_register(ViPipe, 0x3213, 0x50);
++	sc035hgs_write_register(ViPipe, 0x320e, 0x01);
++	sc035hgs_write_register(ViPipe, 0x320f, 0x68);
+ 	sc035hgs_write_register(ViPipe, 0x3217, 0x00);
+ 	sc035hgs_write_register(ViPipe, 0x3218, 0x00);
+ 	sc035hgs_write_register(ViPipe, 0x3220, 0x10);
