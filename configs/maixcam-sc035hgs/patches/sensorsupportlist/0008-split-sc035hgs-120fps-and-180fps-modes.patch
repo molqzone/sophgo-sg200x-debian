@@ -294,7 +294,7 @@ index 4cd93a9..2911972 100644
 +		},
 +		.mclk = {
 +			.cam = 0,
-+			.freq = CAMPLL_FREQ_37P125M,
++			.freq = CAMPLL_FREQ_27M,
 +		},
 +		.devno = 0,
 +	},
