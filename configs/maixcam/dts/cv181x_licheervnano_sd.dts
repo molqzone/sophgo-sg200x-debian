@@ -226,15 +226,12 @@
 	/delete-node/ sound_dac;
 	/delete-node/ sound_PDM;
 
-        gpio-keys {
-                compatible = "gpio-keys";
-                key-user {
-                        label = "User Key";
-                        linux,code = <KEY_DISPLAYTOGGLE>;
-                        debounce-interval = <1>;
-                        gpios = <&porta 30 1>;
-                };
-        };
+        /* GPIOA30 (pad AUX0) belongs to the guidance firmware's button: the little
+         * core drives the guidance gate from it.  Linux must not also claim it as
+         * an interrupt source -- two owners on one pad is what made the board reset
+         * under the 42 s watchdog, and on a dart the "display toggle" has no meaning.
+         * The guidance firmware configures the pad as a plain input.
+         * GPIOA30 (AUX0) belongs to the guidance firmware's button. */
 
         wifisd:wifi-sd@4320000 {
                 compatible = "cvitek,cv181x-sdio";
