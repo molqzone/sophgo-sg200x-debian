@@ -26,10 +26,32 @@ fi
 log "quarantine cleared; starting RTOS stack"
 
 systemctl reset-failed rtos-release.service guidance-vision.service \
-  rtos-health.service 2>/dev/null || true
+  rtos-health.service rtos-button.service 2>/dev/null || true
 
-systemctl start rtos-release.service
-systemctl start guidance-vision.service
-systemctl start rtos-health.service
+# 被 mask 的单元是操作者明确关掉的，恢复脚本不能把它拉回来：以前无条件
+# `systemctl start guidance-vision.service`，于是 `systemctl stop` 之后
+# 约 30 秒（本脚本的 settle）视觉又被拉起来，现场表现为"停下来一会儿又自己活了"。
+# 而且 `set -e` 下 mask 过的单元 start 失败会让整个脚本中止，连 rtos-health
+# 和按键都不再启动。
+# A masked unit is one the operator deliberately turned off, and recovery must not
+# resurrect it: the unconditional `systemctl start guidance-vision.service` used to
+# bring vision back about 30 s (this script's settle) after `systemctl stop`, which
+# read in the field as "it stops, then comes back on its own".  Worse, under
+# `set -e` a start of a masked unit aborted the whole script, so rtos-health and the
+# button never came up either.
+start_if_enabled() {
+  unit=$1
+  enabled=$(systemctl is-enabled "$unit" 2>/dev/null || echo unknown)
+  if [ "$enabled" = masked ]; then
+    log "skipping masked $unit"
+    return 0
+  fi
+  systemctl start "$unit" || log "failed to start $unit"
+}
+
+start_if_enabled rtos-release.service
+start_if_enabled guidance-vision.service
+start_if_enabled rtos-button.service
+start_if_enabled rtos-health.service
 
 log "RTOS stack start requested"
