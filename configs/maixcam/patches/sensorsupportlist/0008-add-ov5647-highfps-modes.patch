@@ -1,0 +1,416 @@
+diff --git a/sensor/cv182x/ov_ov5647/ov5647_cmos.c b/sensor/cv182x/ov_ov5647/ov5647_cmos.c
+index 0b5da61..bb660e9 100644
+--- a/sensor/cv182x/ov_ov5647/ov5647_cmos.c
++++ b/sensor/cv182x/ov_ov5647/ov5647_cmos.c
+@@ -85,7 +85,7 @@ static CVI_S32 cmos_get_ae_default(VI_PIPE ViPipe, AE_SENSOR_DEFAULT_S *pstAeSns
+ 	pstAeSnsDft->u32FullLinesStd = pstSnsState->u32FLStd;
+ 	pstAeSnsDft->u32FlickerFreq = 50 * 256;
+ 	pstAeSnsDft->u32FullLinesMax = OV5647_FULL_LINES_MAX;
+-	pstAeSnsDft->u32HmaxTimes = (1000000) / (pstSnsState->u32FLStd * 30);
++	pstAeSnsDft->u32HmaxTimes = (1000000) / (pstSnsState->u32FLStd * DIV_0_TO_1_FLOAT(pstMode->f32MaxFps));
+ 
+ 	pstAeSnsDft->stIntTimeAccu.enAccuType = AE_ACCURACY_LINEAR;
+ 	pstAeSnsDft->stIntTimeAccu.f32Accuracy = 1;
+@@ -102,7 +102,7 @@ static CVI_S32 cmos_get_ae_default(VI_PIPE ViPipe, AE_SENSOR_DEFAULT_S *pstAeSns
+ 	pstAeSnsDft->u32MaxISPDgainTarget = 2 << pstAeSnsDft->u32ISPDgainShift;
+ 
+ 	if (g_au32LinesPer500ms[ViPipe] == 0)
+-		pstAeSnsDft->u32LinesPer500ms = pstSnsState->u32FLStd * 30 / 2;
++		pstAeSnsDft->u32LinesPer500ms = pstSnsState->u32FLStd * pstMode->f32MaxFps / 2;
+ 	else
+ 		pstAeSnsDft->u32LinesPer500ms = g_au32LinesPer500ms[ViPipe];
+ 	pstAeSnsDft->u32SnsStableFrame = 0;
+@@ -166,6 +166,9 @@ static CVI_S32 cmos_fps_set(VI_PIPE ViPipe, CVI_FLOAT f32Fps, AE_SENSOR_DEFAULT_
+ 
+ 	switch (pstSnsState->u8ImgMode) {
+ 	case OV5647_MODE_1920X1080P30:
++	case OV5647_MODE_640X480P87:
++	case OV5647_MODE_640X240P185:
++	case OV5647_MODE_640X220P202:
+ 		if ((f32Fps <= f32MaxFps) && (f32Fps >= f32MinFps)) {
+ 			u32VMAX = u32Vts * f32MaxFps / DIV_0_TO_1_FLOAT(f32Fps);
+ 		} else {
+@@ -471,7 +474,8 @@ static CVI_S32 cmos_set_wdr_mode(VI_PIPE ViPipe, CVI_U8 u8Mode)
+ 
+ 	switch (u8Mode) {
+ 	case WDR_MODE_NONE:
+-		pstSnsState->u8ImgMode = OV5647_MODE_1920X1080P30;
++		if (pstSnsState->u8ImgMode >= OV5647_MODE_LINEAR_NUM)
++			pstSnsState->u8ImgMode = OV5647_MODE_1920X1080P30;
+ 		pstSnsState->enWDRMode = WDR_MODE_NONE;
+ 		pstSnsState->u32FLStd = g_astOv5647_mode[pstSnsState->u8ImgMode].u32VtsDef;
+ 		syslog(LOG_INFO, "linear mode\n");
+@@ -588,6 +592,8 @@ static CVI_S32 cmos_set_image_mode(VI_PIPE ViPipe, ISP_CMOS_SENSOR_IMAGE_MODE_S
+ {
+ 	CVI_U8 u8SensorImageMode = 0;
+ 	ISP_SNS_STATE_S *pstSnsState = CVI_NULL;
++	CVI_U32 i;
++	CVI_BOOL bFound = CVI_FALSE;
+ 
+ 	CMOS_CHECK_POINTER(pstSensorImageMode);
+ 	OV5647_SENSOR_GET_CTX(ViPipe, pstSnsState);
+@@ -595,33 +601,44 @@ static CVI_S32 cmos_set_image_mode(VI_PIPE ViPipe, ISP_CMOS_SENSOR_IMAGE_MODE_S
+ 
+ 	u8SensorImageMode = pstSnsState->u8ImgMode;
+ 	pstSnsState->bSyncInit = CVI_FALSE;
+-	if (pstSensorImageMode->f32Fps <= 30) {
+-		if (pstSnsState->enWDRMode == WDR_MODE_NONE) {
+-			if (OV5647_RES_IS_1080P(pstSensorImageMode->u16Width, pstSensorImageMode->u16Height))
+-				u8SensorImageMode = OV5647_MODE_1920X1080P30;
+-			else {
+-				CVI_TRACE_SNS(CVI_DBG_ERR, "Not support! Width:%d, Height:%d, Fps:%f, WDRMode:%d\n",
+-				       pstSensorImageMode->u16Width,
+-				       pstSensorImageMode->u16Height,
+-				       pstSensorImageMode->f32Fps,
+-				       pstSnsState->enWDRMode);
+-				return CVI_FAILURE;
+-			}
+-		} else {
+-			CVI_TRACE_SNS(CVI_DBG_ERR, "Not support! Width:%d, Height:%d, Fps:%f, WDRMode:%d\n",
+-			       pstSensorImageMode->u16Width,
+-			       pstSensorImageMode->u16Height,
+-			       pstSensorImageMode->f32Fps,
+-			       pstSnsState->enWDRMode);
+-			return CVI_FAILURE;
++	if (pstSnsState->enWDRMode != WDR_MODE_NONE) {
++		CVI_TRACE_SNS(CVI_DBG_ERR, "Not support! Width:%d, Height:%d, Fps:%f, WDRMode:%d\n",
++		       pstSensorImageMode->u16Width,
++		       pstSensorImageMode->u16Height,
++		       pstSensorImageMode->f32Fps,
++		       pstSnsState->enWDRMode);
++		return CVI_FAILURE;
++	}
++
++	for (i = 0; i < OV5647_MODE_LINEAR_NUM; i++) {
++		const OV5647_MODE_S *pstMode = &g_astOv5647_mode[i];
++
++		if (pstSensorImageMode->u16Width == pstMode->astImg[0].stSnsSize.u32Width &&
++		    pstSensorImageMode->u16Height == pstMode->astImg[0].stSnsSize.u32Height &&
++		    pstSensorImageMode->f32Fps <= (pstMode->f32MaxFps + 1.0f)) {
++			u8SensorImageMode = (CVI_U8)i;
++			bFound = CVI_TRUE;
++			break;
+ 		}
+ 	}
+ 
++	if (!bFound) {
++		CVI_TRACE_SNS(CVI_DBG_ERR, "Not support! Width:%d, Height:%d, Fps:%f, WDRMode:%d\n",
++		       pstSensorImageMode->u16Width,
++		       pstSensorImageMode->u16Height,
++		       pstSensorImageMode->f32Fps,
++		       pstSnsState->enWDRMode);
++		return CVI_FAILURE;
++	}
++
+ 	if ((pstSnsState->bInit == CVI_TRUE) && (u8SensorImageMode == pstSnsState->u8ImgMode)) {
+ 		/* Don't need to switch SensorImageMode */
+ 		return CVI_FAILURE;
+ 	}
+ 	pstSnsState->u8ImgMode = u8SensorImageMode;
++	pstSnsState->u32FLStd = g_astOv5647_mode[u8SensorImageMode].u32VtsDef;
++	pstSnsState->au32FL[0] = pstSnsState->u32FLStd;
++	pstSnsState->au32FL[1] = pstSnsState->u32FLStd;
+ 
+ 	return CVI_SUCCESS;
+ }
+diff --git a/sensor/cv182x/ov_ov5647/ov5647_cmos_ex.h b/sensor/cv182x/ov_ov5647/ov5647_cmos_ex.h
+index b04e865..e5d048c 100644
+--- a/sensor/cv182x/ov_ov5647/ov5647_cmos_ex.h
++++ b/sensor/cv182x/ov_ov5647/ov5647_cmos_ex.h
+@@ -30,6 +30,9 @@ enum ov5647_linear_regs_e {
+ 
+ typedef enum _OV5647_MODE_E {
+ 	OV5647_MODE_1920X1080P30 = 0,
++	OV5647_MODE_640X480P87,
++	OV5647_MODE_640X240P185,
++	OV5647_MODE_640X220P202,
+ 	OV5647_MODE_LINEAR_NUM,
+ 	OV5647_MODE_NUM
+ } OV5647_MODE_E;
+diff --git a/sensor/cv182x/ov_ov5647/ov5647_cmos_param.h b/sensor/cv182x/ov_ov5647/ov5647_cmos_param.h
+index fd50cc6..05b9c07 100644
+--- a/sensor/cv182x/ov_ov5647/ov5647_cmos_param.h
++++ b/sensor/cv182x/ov_ov5647/ov5647_cmos_param.h
+@@ -60,6 +60,132 @@ static const OV5647_MODE_S g_astOv5647_mode[OV5647_MODE_NUM] = {
+ 			.u32Step = 1,
+ 		},
+ 	},
++	[OV5647_MODE_640X480P87] = {
++		.name = "640x480p87",
++		.astImg[0] = {
++			.stSnsSize = {
++				.u32Width = 640,
++				.u32Height = 480,
++			},
++			.stWndRect = {
++				.s32X = 0,
++				.s32Y = 0,
++				.u32Width = 640,
++				.u32Height = 480,
++			},
++			.stMaxSize = {
++				.u32Width = 640,
++				.u32Height = 480,
++			},
++		},
++
++		.f32MaxFps = 87,
++		.f32MinFps = 0.67,
++		.u32HtsDef = 1896,
++		.u32VtsDef = 504,
++		.stExp[0] = {
++			.u16Min = 4,
++			.u16Max = 504 - 4,
++			.u16Def = 200,
++			.u16Step = 1,
++		},
++		.stAgain[0] = {
++			.u32Min = 1024,
++			.u32Max = 63448,
++			.u32Def = 1024,
++			.u32Step = 1,
++		},
++		.stDgain[0] = {
++			.u32Min = 1024,
++			.u32Max = 1024,
++			.u32Def = 1024,
++			.u32Step = 1,
++		},
++	},
++	[OV5647_MODE_640X240P185] = {
++		.name = "640x240p185",
++		.astImg[0] = {
++			.stSnsSize = {
++				.u32Width = 640,
++				.u32Height = 240,
++			},
++			.stWndRect = {
++				.s32X = 0,
++				.s32Y = 0,
++				.u32Width = 640,
++				.u32Height = 240,
++			},
++			.stMaxSize = {
++				.u32Width = 640,
++				.u32Height = 240,
++			},
++		},
++
++		.f32MaxFps = 185,
++		.f32MinFps = 0.75,
++		.u32HtsDef = 1700,
++		.u32VtsDef = 264,
++		.stExp[0] = {
++			.u16Min = 4,
++			.u16Max = 264 - 4,
++			.u16Def = 200,
++			.u16Step = 1,
++		},
++		.stAgain[0] = {
++			.u32Min = 1024,
++			.u32Max = 63448,
++			.u32Def = 1024,
++			.u32Step = 1,
++		},
++		.stDgain[0] = {
++			.u32Min = 1024,
++			.u32Max = 1024,
++			.u32Def = 1024,
++			.u32Step = 1,
++		},
++	},
++	[OV5647_MODE_640X220P202] = {
++		.name = "640x220p202",
++		.astImg[0] = {
++			.stSnsSize = {
++				.u32Width = 640,
++				.u32Height = 220,
++			},
++			.stWndRect = {
++				.s32X = 0,
++				.s32Y = 0,
++				.u32Width = 640,
++				.u32Height = 220,
++			},
++			.stMaxSize = {
++				.u32Width = 640,
++				.u32Height = 220,
++			},
++		},
++
++		.f32MaxFps = 202,
++		.f32MinFps = 0.75,
++		.u32HtsDef = 1700,
++		.u32VtsDef = 242,
++		.stExp[0] = {
++			.u16Min = 4,
++			.u16Max = 242 - 4,
++			.u16Def = 200,
++			.u16Step = 1,
++		},
++		.stAgain[0] = {
++			.u32Min = 1024,
++			.u32Max = 63448,
++			.u32Def = 1024,
++			.u32Step = 1,
++		},
++		.stDgain[0] = {
++			.u32Min = 1024,
++			.u32Max = 1024,
++			.u32Def = 1024,
++			.u32Step = 1,
++		},
++	},
+ };
+ 
+ static ISP_CMOS_BLACK_LEVEL_S g_stIspBlcCalibratio = {
+diff --git a/sensor/cv182x/ov_ov5647/ov5647_sensor_ctl.c b/sensor/cv182x/ov_ov5647/ov5647_sensor_ctl.c
+index b526827..51d89af 100644
+--- a/sensor/cv182x/ov_ov5647/ov5647_sensor_ctl.c
++++ b/sensor/cv182x/ov_ov5647/ov5647_sensor_ctl.c
+@@ -17,6 +17,7 @@
+ #include "ov5647_cmos_ex.h"
+ 
+ static void ov5647_linear_1080p30_init(VI_PIPE ViPipe);
++static void ov5647_linear_bin2x2_init(VI_PIPE ViPipe, CVI_U16 w, CVI_U16 h, CVI_U16 hts, CVI_U16 vts);
+ 
+ CVI_U8 ov5647_i2c_addr = 0x36;        /* I2C Address of OV5647 */
+ const CVI_U32 ov5647_addr_byte = 2;
+@@ -228,7 +229,24 @@ void ov5647_init(VI_PIPE ViPipe)
+ 
+ 	delay_ms(10);
+ 
+-	ov5647_linear_1080p30_init(ViPipe);
++	switch (g_pastOv5647[ViPipe]->u8ImgMode) {
++	case OV5647_MODE_1920X1080P30:
++		ov5647_linear_1080p30_init(ViPipe);
++		break;
++	case OV5647_MODE_640X480P87:
++		ov5647_linear_bin2x2_init(ViPipe, 640, 480, 1896, 504);
++		break;
++	case OV5647_MODE_640X240P185:
++		ov5647_linear_bin2x2_init(ViPipe, 640, 240, 1700, 264);
++		break;
++	case OV5647_MODE_640X220P202:
++		ov5647_linear_bin2x2_init(ViPipe, 640, 220, 1700, 242);
++		break;
++	default:
++		CVI_TRACE_SNS(CVI_DBG_ERR, "Not support sensor mode: %d\n",
++			      g_pastOv5647[ViPipe]->u8ImgMode);
++		break;
++	}
+ 
+ 	g_pastOv5647[ViPipe]->bInit = CVI_TRUE;
+ }
+@@ -340,6 +358,111 @@ static void ov5647_linear_1080p30_init(VI_PIPE ViPipe)
+ 	printf("ViPipe:%d,===OV5647 1080P 30fps 10bit LINE Init OK!\n", ViPipe);
+ }
+ 
++static void ov5647_linear_bin2x2_init(VI_PIPE ViPipe, CVI_U16 w, CVI_U16 h, CVI_U16 hts, CVI_U16 vts)
++{
++	CVI_U16 x_span = w * 2 + 16;
++	CVI_U16 x_start = ((2624 - x_span) / 2) & ~1;
++	CVI_U16 x_end = x_start + x_span - 1;
++	CVI_U16 y_span = h * 2 + 8;
++	CVI_U16 y_start = ((1954 - y_span) / 2) & ~1;
++	CVI_U16 y_end = y_start + y_span - 1;
++
++	ov5647_write_register(ViPipe, 0x0100, 0x00);
++	ov5647_write_register(ViPipe, 0x0103, 0x01);
++	delay_ms(5);
++
++	ov5647_write_register(ViPipe, 0x3034, 0x1a);
++	ov5647_write_register(ViPipe, 0x3035, 0x21);
++	ov5647_write_register(ViPipe, 0x3036, 0x64);
++	ov5647_write_register(ViPipe, 0x303c, 0x11);
++	ov5647_write_register(ViPipe, 0x3106, 0xf5);
++
++	ov5647_write_register(ViPipe, 0x3821, 0x01);
++	ov5647_write_register(ViPipe, 0x3820, 0x41);
++	ov5647_write_register(ViPipe, 0x3827, 0xec);
++	ov5647_write_register(ViPipe, 0x370c, 0x0f);
++	ov5647_write_register(ViPipe, 0x3612, 0x59);
++	ov5647_write_register(ViPipe, 0x3618, 0x00);
++
++	ov5647_write_register(ViPipe, 0x5000, 0x06);
++	ov5647_write_register(ViPipe, 0x5001, 0x00);
++	ov5647_write_register(ViPipe, 0x5002, 0x41);
++	ov5647_write_register(ViPipe, 0x5003, 0x08);
++	ov5647_write_register(ViPipe, 0x5a00, 0x08);
++
++	ov5647_write_register(ViPipe, 0x3000, 0x00);
++	ov5647_write_register(ViPipe, 0x3001, 0x00);
++	ov5647_write_register(ViPipe, 0x3002, 0x00);
++	ov5647_write_register(ViPipe, 0x3016, 0x08);
++	ov5647_write_register(ViPipe, 0x3017, 0xe0);
++	ov5647_write_register(ViPipe, 0x3018, 0x44);
++	ov5647_write_register(ViPipe, 0x301c, 0xf8);
++	ov5647_write_register(ViPipe, 0x301d, 0xf0);
++	ov5647_write_register(ViPipe, 0x3503, 0x07);
++
++	ov5647_write_register(ViPipe, 0x3a18, 0x00);
++	ov5647_write_register(ViPipe, 0x3a19, 0xf8);
++	ov5647_write_register(ViPipe, 0x3c01, 0x80);
++	ov5647_write_register(ViPipe, 0x3b07, 0x0c);
++
++	ov5647_write_register(ViPipe, 0x380c, (hts >> 8) & 0xff);
++	ov5647_write_register(ViPipe, 0x380d, hts & 0xff);
++	ov5647_write_register(ViPipe, 0x380e, (vts >> 8) & 0xff);
++	ov5647_write_register(ViPipe, 0x380f, vts & 0xff);
++	ov5647_write_register(ViPipe, 0x3814, 0x31);
++	ov5647_write_register(ViPipe, 0x3815, 0x31);
++	ov5647_write_register(ViPipe, 0x3708, 0x64);
++	ov5647_write_register(ViPipe, 0x3709, 0x52);
++
++	ov5647_write_register(ViPipe, 0x3808, (w >> 8) & 0xff);
++	ov5647_write_register(ViPipe, 0x3809, w & 0xff);
++	ov5647_write_register(ViPipe, 0x380a, (h >> 8) & 0xff);
++	ov5647_write_register(ViPipe, 0x380b, h & 0xff);
++	ov5647_write_register(ViPipe, 0x3800, (x_start >> 8) & 0xff);
++	ov5647_write_register(ViPipe, 0x3801, x_start & 0xff);
++	ov5647_write_register(ViPipe, 0x3802, (y_start >> 8) & 0xff);
++	ov5647_write_register(ViPipe, 0x3803, y_start & 0xff);
++	ov5647_write_register(ViPipe, 0x3804, (x_end >> 8) & 0xff);
++	ov5647_write_register(ViPipe, 0x3805, x_end & 0xff);
++	ov5647_write_register(ViPipe, 0x3806, (y_end >> 8) & 0xff);
++	ov5647_write_register(ViPipe, 0x3807, y_end & 0xff);
++	ov5647_write_register(ViPipe, 0x3811, 0x04);
++	ov5647_write_register(ViPipe, 0x3813, 0x02);
++
++	ov5647_write_register(ViPipe, 0x3630, 0x2e);
++	ov5647_write_register(ViPipe, 0x3632, 0xe2);
++	ov5647_write_register(ViPipe, 0x3633, 0x23);
++	ov5647_write_register(ViPipe, 0x3634, 0x44);
++	ov5647_write_register(ViPipe, 0x3636, 0x06);
++	ov5647_write_register(ViPipe, 0x3620, 0x64);
++	ov5647_write_register(ViPipe, 0x3621, 0xe0);
++	ov5647_write_register(ViPipe, 0x3600, 0x37);
++	ov5647_write_register(ViPipe, 0x3704, 0xa0);
++	ov5647_write_register(ViPipe, 0x3703, 0x5a);
++	ov5647_write_register(ViPipe, 0x3715, 0x78);
++	ov5647_write_register(ViPipe, 0x3717, 0x01);
++	ov5647_write_register(ViPipe, 0x3731, 0x02);
++	ov5647_write_register(ViPipe, 0x370b, 0x60);
++	ov5647_write_register(ViPipe, 0x3705, 0x1a);
++	ov5647_write_register(ViPipe, 0x3f05, 0x02);
++	ov5647_write_register(ViPipe, 0x3f06, 0x10);
++	ov5647_write_register(ViPipe, 0x3f01, 0x0a);
++
++	ov5647_write_register(ViPipe, 0x4001, 0x02);
++	ov5647_write_register(ViPipe, 0x4004, 0x02);
++	ov5647_write_register(ViPipe, 0x4000, 0x09);
++	ov5647_write_register(ViPipe, 0x4050, 0x6e);
++	ov5647_write_register(ViPipe, 0x4051, 0x8f);
++
++	ov5647_write_register(ViPipe, 0x0100, 0x01);
++
++	ov5647_default_reg_init(ViPipe);
++
++	delay_ms(50);
++
++	printf("ViPipe:%d,===OV5647 %ux%u bin2x2 10bit LINE Init OK!\n", ViPipe, w, h);
++}
++
+ 
+ 
+ 

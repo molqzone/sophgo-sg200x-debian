@@ -1,0 +1,116 @@
+diff --git a/component/isp/common/sensor_list.c b/component/isp/common/sensor_list.c
+index 8e668f7..88709d1 100755
+--- a/component/isp/common/sensor_list.c
++++ b/component/isp/common/sensor_list.c
+@@ -53,6 +53,9 @@ const char *snsr_type_name[SAMPLE_SNS_TYPE_BUTT] = {
+ 	"OV_OS08A20_SLAVE_MIPI_8M_30FPS_10BIT",
+ 	"OV_OV4689_MIPI_4M_30FPS_10BIT",
+ 	"OV_OV5647_MIPI_2M_30FPS_10BIT",
++	"OV_OV5647_MIPI_480P_87FPS_10BIT",
++	"OV_OV5647_MIPI_640X240_185FPS_10BIT",
++	"OV_OV5647_MIPI_640X220_202FPS_10BIT",
+ 	"OV_OV6211_MIPI_400P_120FPS_10BIT",
+ 	"OV_OV7251_MIPI_480P_120FPS_10BIT",
+ 	"PICO384_THERMAL_384X288",
+diff --git a/component/isp/common/sensor_list.h b/component/isp/common/sensor_list.h
+index 5c8a4e0..9fabc43 100755
+--- a/component/isp/common/sensor_list.h
++++ b/component/isp/common/sensor_list.h
+@@ -62,6 +62,9 @@ typedef enum _SAMPLE_SNS_TYPE_E {
+ 	OV_OS08A20_SLAVE_MIPI_8M_30FPS_10BIT,
+ 	OV_OV4689_MIPI_4M_30FPS_10BIT,
+ 	OV_OV5647_MIPI_2M_30FPS_10BIT,
++	OV_OV5647_MIPI_480P_87FPS_10BIT,
++	OV_OV5647_MIPI_640X240_185FPS_10BIT,
++	OV_OV5647_MIPI_640X220_202FPS_10BIT,
+ 	OV_OV6211_MIPI_400P_120FPS_10BIT,
+ 	OV_OV7251_MIPI_480P_120FPS_10BIT,
+ 	PICO384_THERMAL_384X288,
+diff --git a/sample/common/sample_comm.h b/sample/common/sample_comm.h
+index f65d26a..d389a60 100644
+--- a/sample/common/sample_comm.h
++++ b/sample/common/sample_comm.h
+@@ -172,6 +172,8 @@ typedef enum _PIC_SIZE_E {
+ 	PIC_3840x8640,
+ 	PIC_7688x1124,
+ 	PIC_640x480,
++	PIC_640x240,
++	PIC_640x220,
+ 	PIC_479P, /* 632 * 479 */
+ 	PIC_400x400,
+ 	PIC_288P, /* 384 * 288 */
+diff --git a/sample/common/sample_common_sensor.c b/sample/common/sample_common_sensor.c
+index db9cad5..85c36d8 100644
+--- a/sample/common/sample_common_sensor.c
++++ b/sample/common/sample_common_sensor.c
+@@ -367,6 +367,15 @@ CVI_S32 SAMPLE_COMM_SNS_GetSize(SAMPLE_SNS_TYPE_E enMode, PIC_SIZE_E *penSize)
+ 	case PIXELPLUS_PR2100_2M_4CH_25FPS_8BIT:
+ 		*penSize = PIC_1080P;
+ 		break;
++	case OV_OV5647_MIPI_480P_87FPS_10BIT:
++		*penSize = PIC_640x480;
++		break;
++	case OV_OV5647_MIPI_640X240_185FPS_10BIT:
++		*penSize = PIC_640x240;
++		break;
++	case OV_OV5647_MIPI_640X220_202FPS_10BIT:
++		*penSize = PIC_640x220;
++		break;
+ 	default:
+ 		s32Ret = CVI_FAILURE;
+ 		break;
+@@ -511,6 +520,14 @@ CVI_S32 SAMPLE_COMM_SNS_GetPicSize(PIC_SIZE_E enPicSize, SIZE_S *pstSize)
+ 		pstSize->u32Width = 640;
+ 		pstSize->u32Height = 480;
+ 		break;
++	case PIC_640x240:
++		pstSize->u32Width = 640;
++		pstSize->u32Height = 240;
++		break;
++	case PIC_640x220:
++		pstSize->u32Width = 640;
++		pstSize->u32Height = 220;
++		break;
+ 	case PIC_479P:  /* 632 * 479 */
+ 		pstSize->u32Width  = 632;
+ 		pstSize->u32Height = 479;
+@@ -954,6 +971,15 @@ CVI_S32 SAMPLE_COMM_SNS_GetIspAttrBySns(SAMPLE_SNS_TYPE_E enSnsType, ISP_PUB_ATT
+ 	case TECHPOINT_TP2863_MIPI_2M_25FPS_8BIT:
+ 		pstPubAttr->f32FrameRate = 25;
+ 		break;
++	case OV_OV5647_MIPI_480P_87FPS_10BIT:
++		pstPubAttr->f32FrameRate = 87;
++		break;
++	case OV_OV5647_MIPI_640X240_185FPS_10BIT:
++		pstPubAttr->f32FrameRate = 185;
++		break;
++	case OV_OV5647_MIPI_640X220_202FPS_10BIT:
++		pstPubAttr->f32FrameRate = 202;
++		break;
+ 	default:
+ 		pstPubAttr->f32FrameRate = 25;
+ 		break;
+@@ -1271,6 +1297,9 @@ CVI_VOID *SAMPLE_COMM_SNS_GetSnsObj(SAMPLE_SNS_TYPE_E enSnsType)
+ #endif
+ #if defined(SENSOR_OV_OV5647)
+ 	case OV_OV5647_MIPI_2M_30FPS_10BIT:
++	case OV_OV5647_MIPI_480P_87FPS_10BIT:
++	case OV_OV5647_MIPI_640X240_185FPS_10BIT:
++	case OV_OV5647_MIPI_640X220_202FPS_10BIT:
+ 		pSnsObj = &stSnsOv5647_Obj;
+ 		break;
+ #endif
+diff --git a/sample/test_mmf/maix_mmf/sophgo_middleware.c b/sample/test_mmf/maix_mmf/sophgo_middleware.c
+index cb76e08..d644276 100644
+--- a/sample/test_mmf/maix_mmf/sophgo_middleware.c
++++ b/sample/test_mmf/maix_mmf/sophgo_middleware.c
+@@ -1169,6 +1169,9 @@ char* mmf_get_sensor_name(void)
+ 		return name;
+ #endif
+ 	    case OV_OV5647_MIPI_2M_30FPS_10BIT:
++	    case OV_OV5647_MIPI_480P_87FPS_10BIT:
++	    case OV_OV5647_MIPI_640X240_185FPS_10BIT:
++	    case OV_OV5647_MIPI_640X220_202FPS_10BIT:
+ 		snprintf(name, sizeof(name), "ov_ov5647");
+ 		return name;
+ 	    default:
