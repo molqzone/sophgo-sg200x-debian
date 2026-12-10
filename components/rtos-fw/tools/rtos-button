@@ -1,0 +1,270 @@
+#!/usr/bin/env python3
+"""Forward Linux gpio-keys User Key presses to the C906L control slot.
+
+Linux owns GPIOA30 (AUX0) exclusively via `gpio-keys` so C906L never performs
+cross-core read-modify-write on the shared `gpio0` bank.  On each key press
+(EV_KEY, KEY_DISPLAYTOGGLE, value == 1), this daemon acquires the shared
+doorbell flock and sends COMMAND_GUIDANCE_TOGGLE (11) through `cop`.
+"""
+
+from __future__ import annotations
+
+import argparse
+import errno
+import fcntl
+import glob
+import os
+import re
+import select
+import shutil
+import struct
+import subprocess
+import sys
+import time
+from typing import Callable, Optional
+
+EV_KEY = 0x01
+KEY_DISPLAYTOGGLE = 0x1AF
+COMMAND_GUIDANCE_TOGGLE = 11
+REJECTED = 0xFFFFFFFF
+
+INPUT_EVENT = struct.Struct("<qqHHi")
+REPLY_RE = re.compile(r"sent type=(\d+) seq=(\d+), reply=0x([0-9a-fA-F]{8})")
+DEFAULT_LOCK_PATH = "/run/rtos-doorbell.lock"
+
+
+def eviocgbit(ev_type: int, length: int) -> int:
+    """Build Linux EVIOCGBIT(ev, len) ioctl request number."""
+    return (2 << 30) | (length << 16) | (ord("E") << 8) | (0x20 + ev_type)
+
+
+def has_key_capability(fd: int, key_code: int) -> bool:
+    """Return True if the evdev fd advertises EV_KEY and `key_code`."""
+    try:
+        ev_bits = bytearray(4)
+        fcntl.ioctl(fd, eviocgbit(0, len(ev_bits)), ev_bits)
+        if (ev_bits[0] & (1 << EV_KEY)) == 0:
+            return False
+        need_bytes = (key_code // 8) + 1
+        key_bits = bytearray(max(need_bytes, 96))
+        fcntl.ioctl(fd, eviocgbit(EV_KEY, len(key_bits)), key_bits)
+        return (key_bits[key_code // 8] & (1 << (key_code % 8))) != 0
+    except OSError:
+        return False
+
+
+def find_button_device(key_code: int = KEY_DISPLAYTOGGLE) -> Optional[str]:
+    """Scan `/dev/input/event*` for a device supporting `key_code`."""
+    candidates = sorted(
+        glob.glob("/dev/input/event*"),
+        key=lambda p: int(p.rsplit("event", 1)[1])
+        if p.rsplit("event", 1)[1].isdigit()
+        else 9999,
+    )
+    for path in candidates:
+        try:
+            fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+        except OSError:
+            continue
+        try:
+            if has_key_capability(fd, key_code):
+                return path
+        finally:
+            os.close(fd)
+    return None
+
+
+def send_toggle(
+    cop: str,
+    lock_path: str = DEFAULT_LOCK_PATH,
+    lock_timeout_s: float = 5.0,
+) -> Optional[bool]:
+    """Send COMMAND_GUIDANCE_TOGGLE under the doorbell flock.
+
+    Returns the new armed state (`True`/`False`) when accepted, or `None` if
+    rejected or communication failed.
+    """
+    lock_dir = os.path.dirname(lock_path)
+    if lock_dir:
+        os.makedirs(lock_dir, exist_ok=True)
+    lock_fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o666)
+    try:
+        os.chmod(lock_path, 0o666)
+    except OSError:
+        pass
+
+    with os.fdopen(lock_fd, "a") as lock:
+        deadline = time.monotonic() + lock_timeout_s
+        while True:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() >= deadline:
+                    print(
+                        "rtos-button: timed out waiting for doorbell lock",
+                        file=sys.stderr,
+                        flush=True,
+                    )
+                    return None
+                time.sleep(0.05)
+
+        try:
+            result = subprocess.run(
+                [cop, "send", "--type", str(COMMAND_GUIDANCE_TOGGLE)],
+                capture_output=True,
+                text=True,
+                timeout=5.0,
+                check=False,
+            )
+        except (OSError, subprocess.SubprocessError) as exc:
+            print(f"rtos-button: cop failed: {exc}", file=sys.stderr, flush=True)
+            return None
+
+    output = result.stdout + result.stderr
+    match = REPLY_RE.search(output)
+    if match is None:
+        detail = output.strip() or f"exit {result.returncode}"
+        print(f"rtos-button: no reply ({detail})", file=sys.stderr, flush=True)
+        return None
+
+    reply = int(match.group(3), 16)
+    if reply == REJECTED:
+        print(
+            "rtos-button: toggle rejected by firmware (0xffffffff)",
+            file=sys.stderr,
+            flush=True,
+        )
+        return None
+    if reply not in (0, 1):
+        print(
+            f"rtos-button: unexpected toggle reply 0x{reply:08x}",
+            file=sys.stderr,
+            flush=True,
+        )
+        return None
+    return reply == 1
+
+
+def process_event_buffer(
+    buf: bytes,
+    key_code: int,
+    on_press: Callable[[], None],
+) -> bytes:
+    """Consume complete input_event records from `buf`, returning leftover bytes."""
+    size = INPUT_EVENT.size
+    offset = 0
+    while offset + size <= len(buf):
+        _, _, ev_type, ev_code, ev_value = INPUT_EVENT.unpack_from(buf, offset)
+        offset += size
+        if ev_type == EV_KEY and ev_code == key_code and ev_value == 1:
+            on_press()
+    return buf[offset:]
+
+
+def run_device_loop(
+    device_path: str,
+    cop: str,
+    lock_path: str,
+    key_code: int,
+    once: bool = False,
+) -> int:
+    """Read events from `device_path` and proxy presses until EOF or disconnect."""
+    fd = os.open(device_path, os.O_RDONLY)
+    buf = b""
+    handled = 0
+
+    def handle_press() -> None:
+        nonlocal handled
+        armed = send_toggle(cop=cop, lock_path=lock_path)
+        if armed is not None:
+            print(
+                f"rtos-button: guidance {'armed' if armed else 'disarmed'}",
+                flush=True,
+            )
+        handled += 1
+
+    try:
+        while True:
+            try:
+                ready, _, _ = select.select([fd], [], [], 1.0)
+                if not ready:
+                    continue
+                chunk = os.read(fd, INPUT_EVENT.size * 16)
+            except OSError as exc:
+                if exc.errno in (errno.EINTR, errno.EAGAIN):
+                    continue
+                print(
+                    f"rtos-button: read error on {device_path}: {exc}",
+                    file=sys.stderr,
+                    flush=True,
+                )
+                return 1
+            if not chunk:
+                return 0
+            buf = process_event_buffer(buf + chunk, key_code, handle_press)
+            if once and handled > 0:
+                return 0
+    finally:
+        os.close(fd)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--device",
+        default=os.environ.get("RTOS_BUTTON_DEVICE", ""),
+        help="Explicit input device path (auto-detects KEY_DISPLAYTOGGLE if omitted)",
+    )
+    parser.add_argument(
+        "--cop",
+        default=os.environ.get("RTOS_BUTTON_COP") or shutil.which("cop") or "cop",
+        help="Path to the cop CLI",
+    )
+    parser.add_argument(
+        "--lock",
+        default=os.environ.get("RTOS_DOORBELL_LOCK", DEFAULT_LOCK_PATH),
+        help="Shared RTOS doorbell flock path",
+    )
+    parser.add_argument(
+        "--key-code",
+        type=lambda v: int(v, 0),
+        default=KEY_DISPLAYTOGGLE,
+        help="Linux input key code to monitor (default: KEY_DISPLAYTOGGLE = 0x1af)",
+    )
+    parser.add_argument(
+        "--once",
+        action="store_true",
+        help="Exit after forwarding one key press (useful for tests)",
+    )
+    args = parser.parse_args()
+
+    announced_wait = False
+    while True:
+        device = args.device or find_button_device(args.key_code)
+        if not device:
+            if not announced_wait:
+                print(
+                    f"rtos-button: waiting for input device with key 0x{args.key_code:x}",
+                    flush=True,
+                )
+                announced_wait = True
+            time.sleep(1.0)
+            continue
+
+        announced_wait = False
+        print(f"rtos-button: listening on {device}", flush=True)
+        rc = run_device_loop(
+            device_path=device,
+            cop=args.cop,
+            lock_path=args.lock,
+            key_code=args.key_code,
+            once=args.once,
+        )
+        if args.once:
+            return rc
+        time.sleep(1.0)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

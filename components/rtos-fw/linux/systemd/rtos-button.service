@@ -1,0 +1,14 @@
+[Unit]
+Description=Forward Linux gpio-keys button presses to the C906L control slot
+After=rtos-release.service
+Requires=rtos-release.service
+ConditionPathExists=!/var/lib/rtos-boot-guard/quarantine
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/rtos-button
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=graphical.target

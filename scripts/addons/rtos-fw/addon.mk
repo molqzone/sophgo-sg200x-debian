@@ -20,12 +20,14 @@ $(BUILDDIR)/rtos-fw-build-stamp:
 	@test -x $(RTOS_FW_COMPONENT)/tools/rtos-health
 	@test -x $(RTOS_FW_COMPONENT)/tools/remote-db
 	@test -x $(RTOS_FW_COMPONENT)/tools/copconf
+	@test -x $(RTOS_FW_COMPONENT)/tools/rtos-button
 	@cd $(GUIDANCE_FW_FIRMWARE_DIR) && sha256sum -c sha256sums.txt
 	@touch $@
 
 $(BUILDDIR)/rtos-fw-stamp: $(BUILDDIR)/rtos-fw-build-stamp
 	@echo "$(COLOUR_GREEN)Installing rtos-fw firmware for $(BOARD)$(END_COLOUR)"
 	@install -d "$(ROOTFS)/lib/firmware" "$(ROOTFS)/usr/bin" \
+		"$(ROOTFS)/usr/local/sbin" \
 		"$(ROOTFS)/etc/systemd/system/load-systemko.service.d"
 	@install -m 0644 "$(GUIDANCE_FW_FIRMWARE_ELF)" \
 		"$(ROOTFS)/lib/firmware/c906-mcu.elf"
@@ -35,6 +37,7 @@ $(BUILDDIR)/rtos-fw-stamp: $(BUILDDIR)/rtos-fw-build-stamp
 		"$(RTOS_FW_COMPONENT)/tools/rtos-health" \
 		"$(RTOS_FW_COMPONENT)/tools/remote-db" \
 		"$(RTOS_FW_COMPONENT)/tools/copconf" \
+		"$(RTOS_FW_COMPONENT)/tools/rtos-button" \
 		"$(ROOTFS)/usr/bin/"
 	# `rtos-quarantine-recover` 是 quarantine 标记的清理+重启栈脚本，和 boot-guard
 	# 一样装在 /usr/local/sbin，因为它的调用者是同名 systemd 单元。
@@ -59,6 +62,7 @@ $(BUILDDIR)/rtos-fw-stamp: $(BUILDDIR)/rtos-fw-build-stamp
 		"$(RTOS_FW_COMPONENT)/linux/systemd/rtos-clean-shutdown.service" \
 		"$(RTOS_FW_COMPONENT)/linux/systemd/rtos-quarantine-clear.service" \
 		"$(RTOS_FW_COMPONENT)/linux/systemd/remote-config.service" \
+		"$(RTOS_FW_COMPONENT)/linux/systemd/rtos-button.service" \
 		"$(ROOTFS)/etc/systemd/system/"
 	@awk -v c='$(GUIDANCE_FW_RPROC_COMMAND)' '$$0 == "\t" c ")" { found = 1 } \
 		END { exit !found }' "$(RTOS_FW_COMPONENT)/tools/rtos-mode" || \
@@ -79,5 +83,5 @@ $(BUILDDIR)/rtos-fw-stamp: $(BUILDDIR)/rtos-fw-build-stamp
 	@install -D -m 0644 "$(RTOS_FW_COMPONENT)/linux/systemd/spi0-pinmux.service" \
 		"$(ROOTFS)/etc/systemd/system/spi0-pinmux.service"
 	@mkdir -p "$(ROOTFS)/tmp/install"
-	@echo " spi0-pinmux.service rtos-release.service rtos-boot-guard.service rtos-health.service rtos-clean-shutdown.service rtos-quarantine-clear.service remote-config.service" >> "$(ROOTFS)/tmp/install/systemd-enable"
+	@echo " spi0-pinmux.service rtos-release.service rtos-boot-guard.service rtos-health.service rtos-clean-shutdown.service rtos-quarantine-clear.service remote-config.service rtos-button.service" >> "$(ROOTFS)/tmp/install/systemd-enable"
 	@touch $@

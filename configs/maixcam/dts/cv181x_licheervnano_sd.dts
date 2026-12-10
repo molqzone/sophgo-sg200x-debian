@@ -226,12 +226,19 @@
 	/delete-node/ sound_dac;
 	/delete-node/ sound_PDM;
 
-        /* GPIOA30 (pad AUX0) belongs to the guidance firmware's button: the little
-         * core drives the guidance gate from it.  Linux must not also claim it as
-         * an interrupt source -- two owners on one pad is what made the board reset
-         * under the 42 s watchdog, and on a dart the "display toggle" has no meaning.
-         * The guidance firmware configures the pad as a plain input.
-         * GPIOA30 (AUX0) belongs to the guidance firmware's button. */
+        /* GPIOA30 (pad AUX0) belongs exclusively to Linux `gpio-keys`: gpio0 (porta)
+         * is already shared across Linux devices (SD card detect, sensor reset), so
+         * the C906L never touches GPIOA30/gpio0 for the button.  Instead, Linux debounces
+         * KEY_DISPLAYTOGGLE here and notifies the C906L through the control slot. */
+        gpio-keys {
+                compatible = "gpio-keys";
+                key-user {
+                        label = "User Key";
+                        linux,code = <KEY_DISPLAYTOGGLE>;
+                        debounce-interval = <50>;
+                        gpios = <&porta 30 1>;
+                };
+        };
 
         wifisd:wifi-sd@4320000 {
                 compatible = "cvitek,cv181x-sdio";
