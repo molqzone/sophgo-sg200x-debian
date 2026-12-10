@@ -325,10 +325,15 @@ $(BUILDDIR)/osdrv-prepare-checkout-stamp:
 $(BUILDDIR)/osdrv-prepare-patch-stamp: $(BUILDDIR)/osdrv-prepare-checkout-stamp $(BUILDDIR)/linux-compile-stamp
 	@echo "$(COLOUR_GREEN)Patching OSdrv for $(BOARD)$(END_COLOUR)"
 	$(call copy_ko_action, $(BUILDDIR)/kernel/modules)
-	@$(foreach file,$(OSDRV_PATCHES),cd $(BUILDDIR)/osdrv && git apply --ignore-whitespace $(file);)
+	@set -e; for file in $(OSDRV_PATCHES); do \
+		echo "  $$(basename $$file)"; \
+		git -C $(BUILDDIR)/osdrv apply --ignore-whitespace "$$file"; \
+	done
 	@if [ "$(ENABLE_GUIDANCE_FW)" = "1" ]; then \
+		set -e; \
 		for file in $(RTOS_FW_COMPONENT)/ports/osdrv/patches/*.patch; do \
-			cd $(BUILDDIR)/osdrv && git apply --ignore-whitespace "$$file"; \
+			echo "  $$(basename $$file)"; \
+			git -C $(BUILDDIR)/osdrv apply --ignore-whitespace "$$file"; \
 		done; \
 		grep -Fq '(cmdq->cmd_id >= SYS_CMD_INFO_LIMIT && cmdq->ip_id != IP_SYSTEM)' $(BUILDDIR)/osdrv/interdrv/rtos_cmdqu/rtos_cmdqu.c; \
 		grep -Fq 'static DEFINE_MUTEX(send_wait_lock);' $(BUILDDIR)/osdrv/interdrv/rtos_cmdqu/rtos_cmdqu.c; \
