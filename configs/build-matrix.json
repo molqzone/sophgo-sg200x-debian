@@ -4,7 +4,17 @@
       "board": "maixcam-sc035hgs",
       "storage": "sd",
       "format": "img",
-      "components": ["rtos-fw"]
+      "components": [
+        "rtos-fw"
+      ]
+    },
+    {
+      "board": "maixcam-ov5647",
+      "storage": "sd",
+      "format": "img",
+      "components": [
+        "rtos-fw"
+      ]
     }
   ]
 }

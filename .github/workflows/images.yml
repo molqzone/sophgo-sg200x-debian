@@ -63,11 +63,16 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          pattern: image-maixcam-sc035hgs-*
+          pattern: image-*
           path: release
           merge-multiple: true
       - uses: softprops/action-gh-release@v2
         with:
+          name: ${{ github.ref_name }}
           files: release/*
           body: |
-            Validated MaixCAM baseline with the SC035HGS color MIPI camera fully working and USB RNDIS.
+            Validated MaixCAM image release `${{ github.ref_name }}`.
+
+            The assets cover every board and storage target in `configs/build-matrix.json`.
+            Each board package includes its compressed image, Debian packages when built,
+            and `SHA256SUMS.txt`.
